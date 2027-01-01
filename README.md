@@ -25,6 +25,7 @@ Until this is done, the shop says passes are coming soon. Add these in your host
 | `STRIPE_SECRET_KEY` | From your Stripe dashboard. Start with the `sk_test_` one |
 | `PUBLIC_URL` | Your own address, such as `https://yourgame.com`. Not needed on a Render address |
 | `APP_SECRET` | Long random text that signs passes. Render makes one for you |
+| `OWNER_CODE` | Optional. Your own secret code, 12 characters or more. Typed into the Restore code box, it opens every game free. Change it to cut off anyone who found it |
 | `CURRENCY` | Optional, such as `usd`. Default is `nzd` |
 | `CLIENT_IP_HEADER` | The header your host puts the visitor's address in. Set for Render already |
 | `TRUST_PROXY` | On other hosts behind one proxy, set to `1` to use `X-Forwarded-For` |

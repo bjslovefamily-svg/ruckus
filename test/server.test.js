@@ -93,6 +93,15 @@ test('the page is told when payments are only a test', async () => {
   assert.equal((await (await fetch(paid + '/api/ping')).json()).test, true);
   const live = await run({ STRIPE_SECRET_KEY: 'sk_live_x', STRIPE_API: fakeUrl, PUBLIC_URL: 'https://ruckus.example' }); assert.equal((await (await fetch(live + '/api/ping')).json()).test, false);
 });
+test('the owner code opens everything, and changing it ends old owner passes', async () => {
+  const base = { STRIPE_SECRET_KEY: 'sk_test_x', STRIPE_API: fakeUrl, PUBLIC_URL: 'https://ruckus.example', APP_SECRET: 's' };
+  const [a, b, short] = await Promise.all([run({ ...base, OWNER_CODE: 'Purple-Llama-77-Pizza' }), run({ ...base, OWNER_CODE: 'a-different-code-9' }), run({ ...base, OWNER_CODE: 'abc' })]), n = searches.length;
+  const r = await post(a + '/api/restore', { code: ' purple-llama-77-PIZZA ' }); assert.equal(r.status, 200); const j = await r.json();
+  assert.equal(j.plan, 'life'); assert.equal(j.exp, 0); assert.ok(!/llama/i.test(JSON.stringify(j) + Buffer.from(j.token.split('.')[0], 'base64url')));
+  assert.deepEqual(await (await post(a + '/api/check', { token: j.token })).json(), { ok: true }); assert.deepEqual(await (await post(b + '/api/check', { token: j.token })).json(), { ok: false });
+  assert.equal((await post(a + '/api/restore', { code: 'purple-llama-77' })).status, 400); assert.equal((await post(short + '/api/restore', { code: 'abc' })).status, 400); assert.equal((await post(paid + '/api/restore', { code: '' }, from())).status, 400);
+  assert.equal(searches.length, n);
+});
 test('odd codes never reach Stripe', async () => {
   const n = searches.length; for (const code of ["BCDF' OR status:'x", '', null, { a: 1 }, 'AAAA-AAAA-AAAA', 'B'.repeat(500)]) assert.equal((await post(paid + '/api/restore', { code }, from())).status, 400);
   assert.equal(searches.length, n);

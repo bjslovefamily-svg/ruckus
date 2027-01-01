@@ -42,6 +42,10 @@ const newCode = () => [letters(4), letters(4), letters(4)].join('-');
 const tidy = c => { const t = typeof c === 'string' && c.length < 60 ? c.toUpperCase().replace(/[\s-]/g, '') : ''; return /^[BCDFGHJKLMNPRSTVWXZ]{12}$/.test(t) ? t.match(/.{4}/g).join('-') : null; };
 const pass = (plan, created, code, pi, sub) => { const exp = PLANS[plan].days ? (created + PLANS[plan].days * 86400) * 1000 : 0; return { plan, exp, code, token: sign({ plan, exp, pi: pi || null, sub: sub || null }) }; };
 
+// The owner's own code, set as OWNER_CODE on the host. Changing it ends every pass made with the old one.
+const plain = c => typeof c === 'string' ? c.trim().toLowerCase() : '', OWN = plain(E.OWNER_CODE).length >= 12 ? plain(E.OWNER_CODE) : '';
+const ownMark = OWN && crypto.createHmac('sha256', SECRET).update('owner:' + OWN).digest('base64url');
+
 const events = (req, res) => { res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive', 'x-accel-buffering': 'no' }); res.write(':\n\n'); const t = setInterval(() => res.write(':\n\n'), 20000); req.on('close', () => clearInterval(t)); };
 const push = (res, o) => { if (res && !res.writableEnded && res.writableLength < 500000) res.write('data: ' + JSON.stringify(o) + '\n\n'); };
 const same = (a, b) => { a = Buffer.from(String(a || '')); b = Buffer.from(String(b)); return a.length === b.length && crypto.timingSafeEqual(a, b); };
@@ -97,6 +101,7 @@ const server = http.createServer(async (req, res) => {
         return json(res, 200, pass(plan, s.created, s.metadata.restore, s.payment_intent, s.subscription));
       }
       if (p === '/api/restore') {
+        if (OWN && same(plain(b.code), OWN)) return json(res, 200, { plan: 'life', exp: 0, token: sign({ plan: 'life', exp: 0, own: ownMark }) });
         const code = tidy(b.code); if (!code) return json(res, 400, {});
         const q = new URLSearchParams({ query: `metadata['restore']:'${code}'`, 'expand[]': 'data.latest_charge' });
         const s = (await stripe('GET', 'payment_intents/search?' + q)).data[0]; if (!s) return json(res, 404, {});
@@ -105,6 +110,7 @@ const server = http.createServer(async (req, res) => {
       }
       if (p === '/api/check') {
         const t = open(b.token); if (!t || (t.exp && t.exp < Date.now())) return json(res, 200, { ok: false });
+        if (t.own) return json(res, 200, { ok: !!ownMark && same(t.own, ownMark) });
         if (t.pi) { const s = await stripe('GET', 'payment_intents/' + encodeURIComponent(t.pi) + '?expand[]=latest_charge').catch(e => { if (e.status === 404) return null; throw e; }); if (!s) return json(res, 200, { ok: false }); if (s.latest_charge && s.latest_charge.refunded) return json(res, 200, { ok: false }); }
         if (t.sub) { const s = await stripe('GET', 'subscriptions/' + encodeURIComponent(t.sub)); if (!['active', 'trialing', 'past_due'].includes(s.status)) return json(res, 200, { ok: false }); }
         return json(res, 200, { ok: true });
@@ -115,5 +121,6 @@ const server = http.createServer(async (req, res) => {
 });
 server.listen(PORT, () => {
   console.log(`Ruckus is on http://localhost:${server.address().port}  payments ${PAY ? 'on' : 'off (set STRIPE_SECRET_KEY and PUBLIC_URL)'}`);
+  if (E.OWNER_CODE && !OWN) console.warn('OWNER_CODE is ignored because it is shorter than 12 characters.');
   if (PAY && !(E.OWNER_NAME && E.CONTACT_EMAIL)) console.warn('Set OWNER_NAME and CONTACT_EMAIL before you charge real people. The terms, privacy and refund pages need them.');
 });
