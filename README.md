@@ -38,6 +38,8 @@ Prices are at the top of `server.js`. The games that need the pass are in the `P
 ## Secret codes
 Each buyer gets a code such as `BCDF-GHJK-LMNP`, shown in the shop after paying. Entering it on another device brings the pass back. To look one up for someone, open their payment in Stripe: the code is in its description. A full refund in Stripe ends the pass and its code.
 
+There are also three free codes to give away, one for each plan, starting BEST, YEAR and DAY. Time starts when the code is typed in, and a code can be used any number of times. Only scrambled copies are in `server.js` (`GIFTS`). Delete a line there to end that code and its passes.
+
 ## Before you charge real people
 - Buy every plan with a Stripe test key, then restore one on a second device.
 - Read `pages/`. The privacy, terms and refund pages are drafts, not legal advice. The 7 day refund window is a suggestion.

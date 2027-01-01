@@ -54,6 +54,19 @@ const pass = (plan, created, code, pi, sub) => { const exp = PLANS[plan].days ? 
 const plain = c => typeof c === 'string' ? c.trim().toLowerCase() : '', OWN = plain(E.OWNER_CODE).length >= 6 ? plain(E.OWNER_CODE) : '';
 const ownMark = OWN && crypto.createHmac('sha256', SECRET).update('owner:' + OWN).digest('base64url');
 
+// Free codes the owner gives away, one for each plan. Only scrambled copies are kept here, so reading this file does not reveal them.
+// To end a code and every pass made with it, delete its line. GIFT_CODES on the host (plan:scrambled,plan:scrambled) replaces this list.
+const GIFTS = E.GIFT_CODES ? Object.fromEntries(E.GIFT_CODES.split(',').map(x => x.split(':')).filter(x => Object.hasOwn(PLANS, x[0]) && x[1])) : {
+  life: 'BR907NBAZpev948HeVScj56Q26I_JT0BOi74-WWm5Y4',
+  year: 'DoMqZKW0QQc8MI5NE9-Ymo0VK3zx4ifOQ4l3y3ewJOU',
+  day: 'InocR_f0oRDRw7_q82x_807HfzmCXqx85bZJ3ACsI9g',
+};
+const GIFT = /^(BEST|YEAR|DAY)[BCDFGHJKLMNPRSTVWXZ]{12}$/, giftFor = async c => {
+  const t = typeof c === 'string' && c.length < 60 ? c.toUpperCase().replace(/[\s-]/g, '') : '', m = GIFT.exec(t); if (!m) return null;
+  const plan = { BEST: 'life', YEAR: 'year', DAY: 'day' }[m[1]], h = await new Promise((ok, no) => crypto.scrypt(t, 'ruckus-gift', 32, (e, k) => e ? no(e) : ok(k.toString('base64url'))));
+  return GIFTS[plan] && same(h, GIFTS[plan]) ? plan : null;
+};
+
 const events = (req, res) => { res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive', 'x-accel-buffering': 'no' }); res.write(':\n\n'); const t = setInterval(() => res.write(':\n\n'), 20000); req.on('close', () => clearInterval(t)); };
 const push = (res, o) => { if (res && !res.writableEnded && res.writableLength < 500000) res.write('data: ' + JSON.stringify(o) + '\n\n'); };
 const same = (a, b) => { a = Buffer.from(String(a || '')); b = Buffer.from(String(b)); return a.length === b.length && crypto.timingSafeEqual(a, b); };
@@ -112,6 +125,7 @@ const server = http.createServer(async (req, res) => {
       if (p === '/api/restore') {
         if (wrong.get(visitor(req)) >= 10) return json(res, 429, {});
         if (OWN && same(plain(b.code), OWN)) return json(res, 200, { plan: 'life', exp: 0, token: sign({ plan: 'life', exp: 0, own: ownMark }) });
+        const gift = await giftFor(b.code); if (gift) { const exp = PLANS[gift].days ? Date.now() + PLANS[gift].days * 864e5 : 0; return json(res, 200, { plan: gift, exp, token: sign({ plan: gift, exp, gift: GIFTS[gift].slice(0, 12) }) }); }
         const code = tidy(b.code); if (!code) { miss(req); return json(res, 400, {}); }
         const q = new URLSearchParams({ query: `metadata['restore']:'${code}'`, 'expand[]': 'data.latest_charge' });
         const s = (await stripe('GET', 'payment_intents/search?' + q)).data[0]; if (!s) { miss(req); return json(res, 404, {}); }
@@ -121,6 +135,7 @@ const server = http.createServer(async (req, res) => {
       if (p === '/api/check') {
         const t = open(b.token); if (!t || (t.exp && t.exp < Date.now())) return json(res, 200, { ok: false });
         if (t.own) return json(res, 200, { ok: !!ownMark && same(t.own, ownMark) });
+        if (t.gift) return json(res, 200, { ok: !!GIFTS[t.plan] && GIFTS[t.plan].slice(0, 12) === t.gift });
         if (t.pi) { const s = await stripe('GET', 'payment_intents/' + encodeURIComponent(t.pi) + '?expand[]=latest_charge').catch(e => { if (e.status === 404) return null; throw e; }); if (!s) return json(res, 200, { ok: false }); if (s.latest_charge && s.latest_charge.refunded) return json(res, 200, { ok: false }); }
         if (t.sub) { const s = await stripe('GET', 'subscriptions/' + encodeURIComponent(t.sub)); if (!['active', 'trialing', 'past_due'].includes(s.status)) return json(res, 200, { ok: false }); }
         return json(res, 200, { ok: true });

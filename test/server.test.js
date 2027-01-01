@@ -129,6 +129,17 @@ test('a six digit owner code works, and guessing gets blocked for that visitor o
   for (let i = 0; i < 10; i++) assert.equal(await go('10000' + i, bad), 400);
   assert.equal(await go('987654', bad), 429); assert.equal(await go('987654', me), 200);
 });
+test('gift codes give their own plan free, and removing one ends its passes', async () => {
+  const mix = c => require('crypto').scryptSync(c, 'ruckus-gift', 32).toString('base64url'), B = 'BCDFGHJKLMNP', base = { STRIPE_SECRET_KEY: 'sk_test_x', STRIPE_API: fakeUrl, PUBLIC_URL: 'https://ruckus.example', APP_SECRET: 's' };
+  const all = ['life:' + mix('BEST' + B), 'year:' + mix('YEAR' + B), 'day:' + mix('DAY' + B)], [a, b] = await Promise.all([run({ ...base, GIFT_CODES: all.join() }), run({ ...base, GIFT_CODES: all[0] })]), n = searches.length;
+  for (const [word, plan, days] of [['BEST', 'life', 0], ['YEAR', 'year', 365], ['DAY', 'day', 1]]) {
+    const r = await post(a + '/api/restore', { code: word.toLowerCase() + '-bcdf ghjk-LMNP' }); assert.equal(r.status, 200, word); const j = await r.json(); assert.equal(j.plan, plan);
+    assert.ok(days ? Math.abs(j.exp - Date.now() - days * 864e5) < 5000 : j.exp === 0, word);
+    assert.deepEqual(await (await post(a + '/api/check', { token: j.token })).json(), { ok: true }); assert.deepEqual(await (await post(b + '/api/check', { token: j.token })).json(), { ok: plan === 'life' });
+  }
+  for (const code of ['BEST-BBBB-BBBB-BBBB', 'DAY-BCDF-GHJK-LMNB', 'YEAR']) assert.equal((await post(a + '/api/restore', { code })).status, 400, code);
+  assert.equal((await post(b + '/api/restore', { code: 'DAY' + B })).status, 400); assert.equal(searches.length, n);
+});
 test('a sponsor banner comes from settings, and unsafe links are dropped', async () => {
   const ad = async env => (await (await fetch(await run(env) + '/api/ping')).json()).ad;
   assert.deepEqual(await ad({ AD_TITLE: 'Tony <Pizza>', AD_TEXT: 'Two for one', AD_LINK: 'https://pizza.example/a' }), { title: 'Tony <Pizza>', text: 'Two for one', link: 'https://pizza.example/a' });
