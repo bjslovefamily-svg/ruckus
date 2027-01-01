@@ -1,5 +1,5 @@
 // Keeps a copy of the app so pass-the-phone games work offline. Change the name when the file list changes.
-const NAME='ruckus-6',FILES=['/','/manifest.json','/figtree.woff2','/figtree-ext.woff2','/qrcode.min.js','/icon-192.png?v=2'];
+const NAME='ruckus-7',FILES=['/','/manifest.json','/figtree.woff2','/figtree-ext.woff2','/qrcode.min.js','/icon-192.png?v=3'];
 self.addEventListener('install',e=>e.waitUntil(caches.open(NAME).then(c=>c.addAll(FILES)).then(()=>self.skipWaiting())));
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(n=>n!==NAME).map(n=>caches.delete(n)))).then(()=>self.clients.claim())));
 self.addEventListener('fetch',e=>{
