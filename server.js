@@ -33,7 +33,7 @@ const read = req => new Promise((ok, no) => { let s = ''; req.on('data', d => { 
 const visitor = req => (E.CLIENT_IP_HEADER && req.headers[E.CLIENT_IP_HEADER.toLowerCase()]) || (E.TRUST_PROXY && String(req.headers['x-forwarded-for'] || '').split(',').pop().trim()) || req.socket.remoteAddress;
 const hits = new Map(); setInterval(() => hits.clear(), 10000).unref();
 const flood = (req, kind, max) => { const k = kind + visitor(req); const n = (hits.get(k) || 0) + 1; hits.set(k, n); return n > max; };
-// wrong restore codes: ten per visitor, then a wait of up to an hour
+// wrong secret codes: ten per visitor, then a wait of up to an hour
 const wrong = new Map(); setInterval(() => wrong.clear(), 3600000).unref();
 const miss = req => wrong.set(visitor(req), (wrong.get(visitor(req)) || 0) + 1);
 
@@ -44,7 +44,7 @@ const stripe = async (method, p, form) => {
 const sign = o => { const b = Buffer.from(JSON.stringify(o)).toString('base64url'); return b + '.' + crypto.createHmac('sha256', SECRET).update(b).digest('base64url'); };
 const open = t => { const [b, m] = String(t || '').split('.'); if (!b || !m) return null; const w = crypto.createHmac('sha256', SECRET).update(b).digest(), g = Buffer.from(m, 'base64url'); if (g.length !== w.length || !crypto.timingSafeEqual(g, w)) return null; try { return JSON.parse(Buffer.from(b, 'base64url')); } catch (e) { return null; } };
 
-// Restore codes live on the Stripe payment, so a buyer can get their pass back without an account.
+// Secret codes live on the Stripe payment, so a buyer can get their pass back without an account.
 const ABC = 'BCDFGHJKLMNPRSTVWXZ', letters = n => Array.from({ length: n }, () => ABC[crypto.randomInt(ABC.length)]).join('');
 const newCode = () => [letters(4), letters(4), letters(4)].join('-');
 const tidy = c => { const t = typeof c === 'string' && c.length < 60 ? c.toUpperCase().replace(/[\s-]/g, '') : ''; return /^[BCDFGHJKLMNPRSTVWXZ]{12}$/.test(t) ? t.match(/.{4}/g).join('-') : null; };
@@ -97,8 +97,8 @@ const server = http.createServer(async (req, res) => {
       const b = await read(req);
       if (p === '/api/buy') {
         const pl = Object.hasOwn(PLANS, b.plan) && PLANS[b.plan]; if (!pl) return json(res, 400, {});
-        const code = newCode(), note = `${pl.name}. Restore code: ${code}`;
-        const f = { mode: pl.every ? 'subscription' : 'payment', 'line_items[0][quantity]': 1, 'line_items[0][price_data][currency]': CUR, 'line_items[0][price_data][unit_amount]': pl.cents, 'line_items[0][price_data][product_data][name]': pl.name, 'line_items[0][price_data][product_data][description]': 'Restore code: ' + code, 'metadata[plan]': b.plan, 'metadata[restore]': code, success_url: SITE + '/?paid={CHECKOUT_SESSION_ID}', cancel_url: SITE + '/' };
+        const code = newCode(), note = `${pl.name}. Secret code: ${code}`;
+        const f = { mode: pl.every ? 'subscription' : 'payment', 'line_items[0][quantity]': 1, 'line_items[0][price_data][currency]': CUR, 'line_items[0][price_data][unit_amount]': pl.cents, 'line_items[0][price_data][product_data][name]': pl.name, 'line_items[0][price_data][product_data][description]': 'Secret code: ' + code, 'metadata[plan]': b.plan, 'metadata[restore]': code, success_url: SITE + '/?paid={CHECKOUT_SESSION_ID}', cancel_url: SITE + '/' };
         if (!pl.every) Object.assign(f, { 'payment_intent_data[description]': note, 'payment_intent_data[metadata][plan]': b.plan, 'payment_intent_data[metadata][restore]': code });
         if (pl.every) f['line_items[0][price_data][recurring][interval]'] = pl.every;
         return json(res, 200, { url: (await stripe('POST', 'checkout/sessions', f)).url });

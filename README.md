@@ -25,7 +25,7 @@ Until this is done, the shop says passes are coming soon. Add these in your host
 | `STRIPE_SECRET_KEY` | From your Stripe dashboard. Start with the `sk_test_` one |
 | `PUBLIC_URL` | Your own address, such as `https://yourgame.com`. Not needed on a Render address |
 | `APP_SECRET` | Long random text that signs passes. Render makes one for you |
-| `OWNER_CODE` | Optional. Your own secret code, 6 characters or more, longer is safer. Typed into the Restore code box, it opens every game free. Change it to cut off anyone who found it |
+| `OWNER_CODE` | Optional. Your own secret code, 6 characters or more, longer is safer. Typed into the Secret code box, it opens every game free. Change it to cut off anyone who found it |
 | `AD_TITLE` | Optional. Sponsor banner heading, up to 60 characters. Without a sponsor, the banner promotes the pass |
 | `AD_TEXT` | Optional. One more line for the banner, up to 120 characters |
 | `AD_LINK` | Where the banner goes. Must start with `https://` |
@@ -35,7 +35,7 @@ Until this is done, the shop says passes are coming soon. Add these in your host
 
 Prices are at the top of `server.js`. The games that need the pass are in the `PAID` list in `public/index.html`; everything else is free. Payment methods are chosen in your Stripe dashboard.
 
-## Restore codes
+## Secret codes
 Each buyer gets a code such as `BCDF-GHJK-LMNP`, shown in the shop after paying. Entering it on another device brings the pass back. To look one up for someone, open their payment in Stripe: the code is in its description. A full refund in Stripe ends the pass and its code.
 
 ## Before you charge real people
