@@ -24,7 +24,7 @@ before(async () => {
         const qy = u.searchParams.get('query'); searches.push(qy); const code = /:'([^']+)'/.exec(qy)[1], p = PAYMENTS[code];
         return out({ data: p ? [{ id: 'pi_' + code, status: p.status || 'succeeded', created: p.created || now(), metadata: { plan: p.plan, restore: code }, latest_charge: { refunded: !!p.refunded } }] : [] });
       }
-      const one = /^\/v1\/payment_intents\/pi_(.+)$/.exec(u.pathname); if (one) return out({ latest_charge: { refunded: !!PAYMENTS[one[1]].refunded } });
+      const one = /^\/v1\/payment_intents\/pi_(.+)$/.exec(u.pathname); if (one && PAYMENTS[one[1]].gone) { s.statusCode = PAYMENTS[one[1]].gone; return out({ error: { message: 'no' } }); } if (one) return out({ latest_charge: { refunded: !!PAYMENTS[one[1]].refunded } });
       s.statusCode = 404; out({ error: { message: 'no' } });
     });
   }).listen(0); await new Promise(r => fake.on('listening', r)); fakeUrl = 'http://127.0.0.1:' + fake.address().port;
@@ -74,6 +74,17 @@ test('restoring refuses refunded, expired, unpaid and unknown codes', async () =
 test('a pass stops working once its payment is refunded', async () => {
   const { token } = await (await post(paid + '/api/restore', { code: 'BCDF-GHJK-LMNP' }, from())).json(); PAYMENTS['BCDF-GHJK-LMNP'].refunded = true;
   try { assert.deepEqual(await (await post(paid + '/api/check', { token }, from())).json(), { ok: false }); } finally { PAYMENTS['BCDF-GHJK-LMNP'].refunded = false; }
+});
+test('a test-mode pass ends when real payments start, but a Stripe hiccup ends nothing', async () => {
+  const { token } = await (await post(paid + '/api/restore', { code: 'BCDF-GHJK-LMNP' }, from())).json(), P = PAYMENTS['BCDF-GHJK-LMNP'];
+  try {
+    P.gone = 404; assert.deepEqual(await (await post(paid + '/api/check', { token }, from())).json(), { ok: false });
+    for (P.gone of [401, 500]) assert.equal((await post(paid + '/api/check', { token }, from())).status, 500);
+  } finally { delete P.gone; }
+});
+test('the page is told when payments are only a test', async () => {
+  assert.equal((await (await fetch(paid + '/api/ping')).json()).test, true);
+  const live = await run({ STRIPE_SECRET_KEY: 'sk_live_x', STRIPE_API: fakeUrl, PUBLIC_URL: 'https://ruckus.example' }); assert.equal((await (await fetch(live + '/api/ping')).json()).test, false);
 });
 test('odd codes never reach Stripe', async () => {
   const n = searches.length; for (const code of ["BCDF' OR status:'x", '', null, { a: 1 }, 'AAAA-AAAA-AAAA', 'B'.repeat(500)]) assert.equal((await post(paid + '/api/restore', { code }, from())).status, 400);

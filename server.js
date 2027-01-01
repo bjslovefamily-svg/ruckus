@@ -31,7 +31,7 @@ const flood = (req, kind, max) => { const k = kind + visitor(req); const n = (hi
 
 const stripe = async (method, p, form) => {
   const r = await fetch(STRIPE + '/v1/' + p, { method, headers: { authorization: 'Bearer ' + KEY, 'content-type': 'application/x-www-form-urlencoded' }, body: form && new URLSearchParams(form) });
-  const j = await r.json(); if (!r.ok) throw new Error('Stripe: ' + (j.error && j.error.message || r.status)); return j;
+  const j = await r.json(); if (!r.ok) throw Object.assign(new Error('Stripe: ' + (j.error && j.error.message || r.status)), { status: r.status }); return j;
 };
 const sign = o => { const b = Buffer.from(JSON.stringify(o)).toString('base64url'); return b + '.' + crypto.createHmac('sha256', SECRET).update(b).digest('base64url'); };
 const open = t => { const [b, m] = String(t || '').split('.'); if (!b || !m) return null; const w = crypto.createHmac('sha256', SECRET).update(b).digest(), g = Buffer.from(m, 'base64url'); if (g.length !== w.length || !crypto.timingSafeEqual(g, w)) return null; try { return JSON.parse(Buffer.from(b, 'base64url')); } catch (e) { return null; } };
@@ -55,7 +55,7 @@ const server = http.createServer(async (req, res) => {
       if (req.headers['if-none-match'] === f.tag) { res.writeHead(304, h); return res.end(); }
       res.writeHead(200, { ...h, 'content-length': f.body.length }); return res.end(req.method === 'HEAD' ? undefined : f.body);
     }
-    if (p === '/api/ping') return json(res, 200, { ruckus: 1, pay: PAY, prices: Object.fromEntries(Object.entries(PLANS).map(([k, v]) => [k, money(v.cents)])) });
+    if (p === '/api/ping') return json(res, 200, { ruckus: 1, pay: PAY, test: PAY && /^.k_test_/.test(KEY), prices: Object.fromEntries(Object.entries(PLANS).map(([k, v]) => [k, money(v.cents)])) });
     if (p === '/api/room' && req.method === 'POST') {
       if (flood(req, 'room', 10) || rooms.size > 5000) return json(res, 429, {});
       let code; do code = letters(4); while (rooms.has(code));
@@ -105,7 +105,7 @@ const server = http.createServer(async (req, res) => {
       }
       if (p === '/api/check') {
         const t = open(b.token); if (!t || (t.exp && t.exp < Date.now())) return json(res, 200, { ok: false });
-        if (t.pi) { const s = await stripe('GET', 'payment_intents/' + encodeURIComponent(t.pi) + '?expand[]=latest_charge'); if (s.latest_charge && s.latest_charge.refunded) return json(res, 200, { ok: false }); }
+        if (t.pi) { const s = await stripe('GET', 'payment_intents/' + encodeURIComponent(t.pi) + '?expand[]=latest_charge').catch(e => { if (e.status === 404) return null; throw e; }); if (!s) return json(res, 200, { ok: false }); if (s.latest_charge && s.latest_charge.refunded) return json(res, 200, { ok: false }); }
         if (t.sub) { const s = await stripe('GET', 'subscriptions/' + encodeURIComponent(t.sub)); if (!['active', 'trialing', 'past_due'].includes(s.status)) return json(res, 200, { ok: false }); }
         return json(res, 200, { ok: true });
       }
