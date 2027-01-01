@@ -102,6 +102,13 @@ test('the owner code opens everything, and changing it ends old owner passes', a
   assert.equal((await post(a + '/api/restore', { code: 'purple-llama-77' })).status, 400); assert.equal((await post(short + '/api/restore', { code: 'abc' })).status, 400); assert.equal((await post(paid + '/api/restore', { code: '' }, from())).status, 400);
   assert.equal(searches.length, n);
 });
+test('a six digit owner code works, and guessing gets blocked for that visitor only', async () => {
+  const u = await run({ STRIPE_SECRET_KEY: 'sk_test_x', STRIPE_API: fakeUrl, PUBLIC_URL: 'https://ruckus.example', CLIENT_IP_HEADER: 'cf-connecting-ip', OWNER_CODE: '987654' });
+  const me = from(), bad = from(), go = (code, h) => post(u + '/api/restore', { code }, h).then(r => r.status);
+  for (let i = 0; i < 20; i++) assert.equal(await go('987654', me), 200);
+  for (let i = 0; i < 10; i++) assert.equal(await go('10000' + i, bad), 400);
+  assert.equal(await go('987654', bad), 429); assert.equal(await go('987654', me), 200);
+});
 test('odd codes never reach Stripe', async () => {
   const n = searches.length; for (const code of ["BCDF' OR status:'x", '', null, { a: 1 }, 'AAAA-AAAA-AAAA', 'B'.repeat(500)]) assert.equal((await post(paid + '/api/restore', { code }, from())).status, 400);
   assert.equal(searches.length, n);
