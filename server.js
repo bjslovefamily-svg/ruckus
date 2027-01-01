@@ -67,6 +67,10 @@ const GIFT = /^(BEST|YEAR|DAY)[BCDFGHJKLMNPRSTVWXZ]{12}$/, giftFor = async c => 
   return GIFTS[plan] && same(h, GIFTS[plan]) ? plan : null;
 };
 
+// Owner perks. Only a pass made with the owner's code counts, so other players cannot fake the crown.
+const isOwner = t => { const o = ownMark && open(t); return !!(o && o.own && same(o.own, ownMark)); };
+const TITLES = ['Owner', 'The Boss', 'Game Master', 'Party Captain', 'Ruckus Legend'];
+
 const events = (req, res) => { res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive', 'x-accel-buffering': 'no' }); res.write(':\n\n'); const t = setInterval(() => res.write(':\n\n'), 20000); req.on('close', () => clearInterval(t)); };
 const push = (res, o) => { if (res && !res.writableEnded && res.writableLength < 500000) res.write('data: ' + JSON.stringify(o) + '\n\n'); };
 const same = (a, b) => { a = Buffer.from(String(a || '')); b = Buffer.from(String(b)); return a.length === b.length && crypto.timingSafeEqual(a, b); };
@@ -84,10 +88,11 @@ const server = http.createServer(async (req, res) => {
     if (p === '/api/ping') return json(res, 200, { ruckus: 1, pay: PAY, test: PAY && /^.k_test_/.test(KEY), ad: AD, prices: Object.fromEntries(Object.entries(PLANS).map(([k, v]) => [k, money(v.cents)])) });
     if (p === '/api/room' && req.method === 'POST') {
       if (flood(req, 'room', 10) || rooms.size > 5000) return json(res, 429, {});
-      let code; do code = letters(4); while (rooms.has(code));
+      const b = await read(req).catch(() => ({})); let code;
+      if (b.code) { if (!isOwner(b.token)) return json(res, 403, {}); code = String(b.code).toUpperCase(); if (!/^[A-Z]{4}$/.test(code)) return json(res, 400, {}); if (rooms.has(code)) return json(res, 409, {}); } else do code = letters(4); while (rooms.has(code));
       const key = crypto.randomBytes(18).toString('base64url'); rooms.set(code, { key, host: null, pl: new Map(), seen: Date.now() }); return json(res, 200, { code, key });
     }
-    const m = /^\/api\/room\/([A-Z]{4})(\/events|\/send)?$/.exec(p);
+    const m = /^\/api\/room\/([A-Z]{4})(\/events|\/send|\/own)?$/.exec(p);
     if (m) {
       const r = rooms.get(m[1]); if (!r) { if (flood(req, 'miss', 30)) return json(res, 429, {}); return json(res, 404, {}); }
       const isHost = u.searchParams.has('key'), pid = u.searchParams.get('pid') || '';
@@ -98,12 +103,22 @@ const server = http.createServer(async (req, res) => {
         events(req, res); if (isHost) { r.host = res; } else { r.pl.get(pid)?.end(); r.pl.set(pid, res); }
         return void req.on('close', () => { if (isHost) { if (r.host === res) { r.host = null; r.seen = Date.now(); } } else if (r.pl.get(pid) === res) r.pl.delete(pid); });
       }
+      if (m[2] === '/own' && req.method === 'POST' && !isHost) {
+        if (flood(req, 'own', 60)) return json(res, 429, {});
+        const b = await read(req); if (!isOwner(b.token)) return json(res, 403, {});
+        push(r.host, { from: pid, own: TITLES.includes(b.title) ? b.title : TITLES[0] }); return json(res, 200, {});
+      }
       if (m[2] === '/send' && req.method === 'POST') {
         if (flood(req, 'send', 6000)) return json(res, 429, {});
         const b = await read(req);
         if (isHost) { if (b.to === '*') for (const q of r.pl.values()) push(q, { d: b.d }); else push(r.pl.get(String(b.to)), { d: b.d }); } else push(r.host, { from: pid, d: b.d });
         return json(res, 200, {});
       }
+    }
+    if (p === '/api/owner' && req.method === 'POST') {
+      if (flood(req, 'own', 60)) return json(res, 429, {});
+      const b = await read(req); if (!isOwner(b.token)) return json(res, 403, {});
+      const on = [...rooms.values()].filter(r => r.host); return json(res, 200, { rooms: on.length, players: on.reduce((n, r) => n + r.pl.size, 0) });
     }
     if (PAY && req.method === 'POST' && p.startsWith('/api/')) {
       if (flood(req, 'pay', 30)) return json(res, 429, {});
@@ -124,7 +139,7 @@ const server = http.createServer(async (req, res) => {
       }
       if (p === '/api/restore') {
         if (wrong.get(visitor(req)) >= 10) return json(res, 429, {});
-        if (OWN && same(plain(b.code), OWN)) return json(res, 200, { plan: 'life', exp: 0, token: sign({ plan: 'life', exp: 0, own: ownMark }) });
+        if (OWN && same(plain(b.code), OWN)) return json(res, 200, { plan: 'life', exp: 0, owner: 1, token: sign({ plan: 'life', exp: 0, own: ownMark }) });
         const gift = await giftFor(b.code); if (gift) { const exp = PLANS[gift].days ? Date.now() + PLANS[gift].days * 864e5 : 0; return json(res, 200, { plan: gift, exp, token: sign({ plan: gift, exp, gift: GIFTS[gift].slice(0, 12) }) }); }
         const code = tidy(b.code); if (!code) { miss(req); return json(res, 400, {}); }
         const q = new URLSearchParams({ query: `metadata['restore']:'${code}'`, 'expand[]': 'data.latest_charge' });
@@ -134,7 +149,7 @@ const server = http.createServer(async (req, res) => {
       }
       if (p === '/api/check') {
         const t = open(b.token); if (!t || (t.exp && t.exp < Date.now())) return json(res, 200, { ok: false });
-        if (t.own) return json(res, 200, { ok: !!ownMark && same(t.own, ownMark) });
+        if (t.own) return json(res, 200, isOwner(b.token) ? { ok: true, owner: 1 } : { ok: false });
         if (t.gift) return json(res, 200, { ok: !!GIFTS[t.plan] && GIFTS[t.plan].slice(0, 12) === t.gift });
         if (t.pi) { const s = await stripe('GET', 'payment_intents/' + encodeURIComponent(t.pi) + '?expand[]=latest_charge').catch(e => { if (e.status === 404) return null; throw e; }); if (!s) return json(res, 200, { ok: false }); if (s.latest_charge && s.latest_charge.refunded) return json(res, 200, { ok: false }); }
         if (t.sub) { const s = await stripe('GET', 'subscriptions/' + encodeURIComponent(t.sub)); if (!['active', 'trialing', 'past_due'].includes(s.status)) return json(res, 200, { ok: false }); }

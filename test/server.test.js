@@ -118,7 +118,7 @@ test('the owner code opens everything, and changing it ends old owner passes', a
   const [a, b, short] = await Promise.all([run({ ...base, OWNER_CODE: 'Purple-Llama-77-Pizza' }), run({ ...base, OWNER_CODE: 'a-different-code-9' }), run({ ...base, OWNER_CODE: 'abc' })]), n = searches.length;
   const r = await post(a + '/api/restore', { code: ' purple-llama-77-PIZZA ' }); assert.equal(r.status, 200); const j = await r.json();
   assert.equal(j.plan, 'life'); assert.equal(j.exp, 0); assert.ok(!/llama/i.test(JSON.stringify(j) + Buffer.from(j.token.split('.')[0], 'base64url')));
-  assert.deepEqual(await (await post(a + '/api/check', { token: j.token })).json(), { ok: true }); assert.deepEqual(await (await post(b + '/api/check', { token: j.token })).json(), { ok: false });
+  assert.deepEqual(await (await post(a + '/api/check', { token: j.token })).json(), { ok: true, owner: 1 }); assert.deepEqual(await (await post(b + '/api/check', { token: j.token })).json(), { ok: false });
   assert.equal((await post(a + '/api/restore', { code: 'purple-llama-77' })).status, 400); assert.equal((await post(short + '/api/restore', { code: 'abc' })).status, 400); assert.equal((await post(paid + '/api/restore', { code: '' }, from())).status, 400);
   assert.equal(searches.length, n);
 });
@@ -128,6 +128,18 @@ test('a six digit owner code works, and guessing gets blocked for that visitor o
   for (let i = 0; i < 20; i++) assert.equal(await go('987654', me), 200);
   for (let i = 0; i < 10; i++) assert.equal(await go('10000' + i, bad), 400);
   assert.equal(await go('987654', bad), 429); assert.equal(await go('987654', me), 200);
+});
+test('owner perks need the owner code: crown, own room code and live counts', async () => {
+  const u = await run({ STRIPE_SECRET_KEY: 'sk_test_x', STRIPE_API: fakeUrl, PUBLIC_URL: 'https://ruckus.example', OWNER_CODE: 'owner-test-1', GIFT_CODES: 'life:' + require('crypto').scryptSync('BESTBCDFGHJKLMNP', 'ruckus-gift', 32).toString('base64url') });
+  const key = async code => (await (await post(u + '/api/restore', { code })).json()), me = await key('owner-test-1'), gift = await key('BEST-BCDF-GHJK-LMNP'); assert.equal(me.owner, 1); assert.equal(gift.owner, undefined);
+  for (const token of [undefined, 'x.y', gift.token]) { assert.equal((await post(u + '/api/room', { code: 'RUCK', token })).status, 403); assert.equal((await post(u + '/api/owner', { token })).status, 403); }
+  const r = await (await post(u + '/api/room', { code: 'ruck', token: me.token })).json(); assert.equal(r.code, 'RUCK');
+  assert.equal((await post(u + '/api/room', { code: 'RUCK', token: me.token })).status, 409); assert.equal((await post(u + '/api/room', { code: 'NO!', token: me.token })).status, 400);
+  const stop = new AbortController(), es = await fetch(`${u}/api/room/RUCK/events?key=${r.key}`, { signal: stop.signal }), rd = es.body.getReader(); await rd.read();
+  assert.equal((await post(u + '/api/room/RUCK/own?pid=pfaker1', { token: gift.token })).status, 403);
+  assert.equal((await post(u + '/api/room/RUCK/send?pid=pfaker1', { own: 'Owner', d: { own: 'Owner' } })).status, 200); assert.deepEqual(JSON.parse(Buffer.from((await rd.read()).value).toString().slice(6)), { from: 'pfaker1', d: { own: 'Owner' } });
+  assert.equal((await post(u + '/api/room/RUCK/own?pid=preal12', { token: me.token, title: '<b>King' })).status, 200); assert.deepEqual(JSON.parse(Buffer.from((await rd.read()).value).toString().slice(6)), { from: 'preal12', own: 'Owner' });
+  assert.deepEqual(await (await post(u + '/api/owner', { token: me.token })).json(), { rooms: 1, players: 0 }); stop.abort();
 });
 test('gift codes give their own plan free, and removing one ends its passes', async () => {
   const mix = c => require('crypto').scryptSync(c, 'ruckus-gift', 32).toString('base64url'), B = 'BCDFGHJKLMNP', base = { STRIPE_SECRET_KEY: 'sk_test_x', STRIPE_API: fakeUrl, PUBLIC_URL: 'https://ruckus.example', APP_SECRET: 's' };
