@@ -45,6 +45,13 @@ test('fills in the site address, owner and contact safely', async () => {
   const p = await (await fetch(paid + '/privacy')).text(); assert.ok(p.includes('A &lt;b&gt;')); assert.ok(p.includes('hi@example.com'));
   for (const f of ['/', '/privacy', '/terms', '/refunds']) assert.ok(!/__[A-Z]+__/.test(await (await fetch(free + f)).text()), f);
 });
+test('most games are free, and every paid game exists', async () => {
+  const h = await (await fetch(free + '/')).text(), paidIds = eval(/const PAID=(\[[^\]]*\])/.exec(h)[1]);
+  assert.ok(paidIds.length > 0 && paidIds.length < 33 / 2); for (const id of paidIds) assert.ok(h.includes(`{id:'${id}',`) || h.includes(`'${id}|`), id);
+});
+test('legal pages keep paragraphs out of headings', async () => {
+  for (const f of ['/privacy', '/terms', '/refunds']) for (const m of (await (await fetch(free + f)).text()).matchAll(/<h2>([^]*?)<\/h2>/g)) assert.ok(m[1].length < 40, f);
+});
 test('without Stripe nothing can be bought or restored', async () => {
   assert.equal((await (await fetch(free + '/api/ping')).json()).pay, false);
   for (const a of ['buy', 'claim', 'restore']) assert.equal((await post(`${free}/api/${a}`, { plan: 'life' })).status, 404);

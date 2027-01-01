@@ -29,7 +29,7 @@ Until this is done, the shop says passes are coming soon. Add these in your host
 | `CLIENT_IP_HEADER` | The header your host puts the visitor's address in. Set for Render already |
 | `TRUST_PROXY` | On other hosts behind one proxy, set to `1` to use `X-Forwarded-For` |
 
-Prices are at the top of `server.js`. Payment methods are chosen in your Stripe dashboard.
+Prices are at the top of `server.js`. The games that need the pass are in the `PAID` list in `public/index.html`; everything else is free. Payment methods are chosen in your Stripe dashboard.
 
 ## Restore codes
 Each buyer gets a code such as `BCDF-GHJK-LMNP`, shown in the shop after paying. Entering it on another device brings the pass back. To look one up for someone, open their payment in Stripe: the code is in its description. A full refund in Stripe ends the pass and its code.
