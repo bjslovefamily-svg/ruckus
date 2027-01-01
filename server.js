@@ -14,13 +14,14 @@ const PAY = !!(KEY && SITE);
 // The sponsor banner on the home page. It needs a title and an https link, or it is not shown.
 const AD = E.AD_TITLE && /^https:\/\/[^\s]+$/.test((E.AD_LINK || '').trim()) ? { title: E.AD_TITLE.trim().slice(0, 60), text: (E.AD_TEXT || '').trim().slice(0, 120), link: E.AD_LINK.trim() } : null;
 const rooms = new Map();
-const TYPES = { html: 'text/html; charset=utf-8', js: 'text/javascript', json: 'application/manifest+json', svg: 'image/svg+xml', png: 'image/png', woff2: 'font/woff2', txt: 'text/plain; charset=utf-8' };
+const TYPES = { html: 'text/html; charset=utf-8', js: 'text/javascript', json: 'application/manifest+json', svg: 'image/svg+xml', png: 'image/png', webp: 'image/webp', woff2: 'font/woff2', txt: 'text/plain; charset=utf-8' };
 const esc = t => String(t).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`).replace(/&#38;/g, '&amp;').replace(/&#60;/g, '&lt;').replace(/&#62;/g, '&gt;');
 const FILL = { SITE: esc(SITE), OWNER: esc(E.OWNER_NAME || 'the person who runs this site'), EMAIL: E.CONTACT_EMAIL ? `<a href="mailto:${esc(E.CONTACT_EMAIL)}">${esc(E.CONTACT_EMAIL)}</a>` : 'the contact address, which is being added' };
 // Everything that can be downloaded, loaded once at start. Nothing outside this list is ever served.
 const FILES = {};
 const add = (url, file) => { const ext = file.split('.').pop(); let body = fs.readFileSync(path.join(__dirname, file)); if (ext === 'html') body = Buffer.from(body.toString().replace(/__(SITE|OWNER|EMAIL)__/g, (_, k) => FILL[k])); FILES[url] = { type: TYPES[ext], body, tag: '"' + crypto.createHash('sha1').update(body).digest('base64url') + '"' }; };
 for (const f of fs.readdirSync(path.join(__dirname, 'public'))) if (TYPES[f.split('.').pop()]) add('/' + f, 'public/' + f);
+for (const f of fs.readdirSync(path.join(__dirname, 'public/art'))) if (f.endsWith('.webp')) add('/art/' + f, 'public/art/' + f);
 FILES['/'] = FILES['/index.html'];
 for (const n of ['privacy', 'terms', 'refunds']) add('/' + n, `pages/${n}.html`);
 
@@ -60,7 +61,7 @@ const server = http.createServer(async (req, res) => {
   try {
     const u = new URL(req.url, 'http://x'), p = u.pathname; res.setHeader('x-content-type-options', 'nosniff'); res.setHeader('referrer-policy', 'strict-origin-when-cross-origin'); res.setHeader('x-frame-options', 'SAMEORIGIN');
     if ((req.method === 'GET' || req.method === 'HEAD') && Object.hasOwn(FILES, p)) {
-      const f = FILES[p], h = { 'content-type': f.type, 'cache-control': 'no-cache', etag: f.tag };
+      const f = FILES[p], h = { 'content-type': f.type, 'cache-control': p.startsWith('/art/') ? 'public, max-age=3600' : 'no-cache', etag: f.tag };
       if (req.headers['if-none-match'] === f.tag) { res.writeHead(304, h); return res.end(); }
       res.writeHead(200, { ...h, 'content-length': f.body.length }); return res.end(req.method === 'HEAD' ? undefined : f.body);
     }

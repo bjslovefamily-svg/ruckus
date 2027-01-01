@@ -55,9 +55,8 @@ test('Forehead has full, tidy decks of famous people', async () => {
   const all = Object.values(F).flat(); assert.equal(new Set(all).size, all.length); for (const d of Object.values(F)) assert.ok(d.length >= 75); for (const w of all) assert.ok(w === w.trim() && w.length > 1 && w.length < 26, w);
 });
 test('every game has a picture, and the truth or dare levels are full', async () => {
-  const h = await (await fetch(free + '/')).text(), W = s => s.split('|'), ids = [...h.matchAll(/^\{id:'(\w+)'/gm)].map(m => m[1]), art = h.slice(h.indexOf('/* box-lid pictures'), h.indexOf('/* ---------- arcade: one'));
-  const A = new Function(art + ';return ART')(), arcade = ['bumper', 'paint', 'hail', 'kick', 'kart', 'coins', 'tag', 'crown', 'beam', 'trail'], all = [...ids, ...arcade];
-  assert.equal(all.length, 58); assert.equal(new Set(all).size, 58); for (const id of all) { assert.ok(A[id]?.length > 400, id); assert.ok(!/undefined|NaN/.test(A[id]), id); }
+  const h = await (await fetch(free + '/')).text(), W = s => s.split('|'), ids = [...h.matchAll(/^\{id:'(\w+)'/gm)].map(m => m[1]), all = [...ids, 'bumper', 'paint', 'hail', 'kick', 'kart', 'coins', 'tag', 'crown', 'beam', 'trail'];
+  assert.equal(new Set(all).size, 58); for (const id of all) { const r = await fetch(`${free}/art/${id}.webp`), b = Buffer.from(await r.arrayBuffer()); assert.equal(r.status, 200, id); assert.equal(r.headers.get('content-type'), 'image/webp'); assert.ok(b.length > 4000 && b.length < 90000, id); }
   const H = new Function('W', /const HEAT=\{[^]*?\)\}\};/.exec(h)[0] + 'return HEAT')(W); assert.deepEqual(Object.keys(H), ['Normal', 'Spicy', 'Extreme']);
   for (const l of Object.values(H)) for (const k of ['t', 'd']) { assert.ok(l[k].length >= 18); assert.equal(new Set(l[k]).size, l[k].length); }
 });

@@ -45,3 +45,7 @@ Each buyer gets a code such as `BCDF-GHJK-LMNP`, shown in the shop after paying.
 
 ## Check it works
 `npm test` runs the server against a pretend Stripe. Nothing is charged.
+
+## Game pictures
+
+The pictures in `public/art` are drawn by `tools/art/build.js` from the scenes in `tools/art/scenes.js`. After adding a game, add a scene with the same id and run `node tools/art/build.js` (needs Playwright with Chromium). The app itself does not need this step.
