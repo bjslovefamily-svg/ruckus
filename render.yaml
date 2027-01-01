@@ -1,0 +1,19 @@
+# Tells Render how to run Ruckus. In Render choose New, then Blueprint, and pick this repository.
+services:
+  - type: web
+    name: ruckus
+    runtime: node
+    plan: free # sleeps when nobody is using it. Change to starter to keep it awake
+    numInstances: 1 # keep this at 1, because rooms live in one server's memory
+    buildCommand: npm test
+    startCommand: node server.js
+    healthCheckPath: /api/ping
+    envVars:
+      - key: CLIENT_IP_HEADER
+        value: cf-connecting-ip
+      - key: APP_SECRET
+        generateValue: true
+      - key: OWNER_NAME
+        sync: false
+      - key: CONTACT_EMAIL
+        sync: false

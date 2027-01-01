@@ -1,0 +1,85 @@
+// Runs the real server against a pretend Stripe. Run: npm test
+const { test, before, after } = require('node:test'), assert = require('node:assert'), http = require('http'), path = require('path');
+const { spawn } = require('child_process');
+const now = () => Math.floor(Date.now() / 1000);
+const kids = [], searches = []; let fake, fakeUrl, paid, free, bought;
+const PAYMENTS = {
+  'BCDF-GHJK-LMNP': { plan: 'life' }, 'BBBB-BBBB-BBBB': { plan: 'life', refunded: true },
+  'CCCC-CCCC-CCCC': { plan: 'day', created: now() - 2 * 86400 }, 'DDDD-DDDD-DDDD': { plan: 'life', status: 'requires_payment_method' },
+};
+const run = env => new Promise((ok, no) => {
+  const k = spawn(process.execPath, [path.join(__dirname, '..', 'server.js')], { env: { PATH: process.env.PATH, PORT: '0', ...env } }); kids.push(k);
+  k.stdout.on('data', d => { const m = /http:\/\/localhost:(\d+)/.exec(d); if (m) ok('http://127.0.0.1:' + m[1]); }); k.on('exit', c => no(new Error('server stopped ' + c)));
+});
+const post = (u, b, headers = {}) => fetch(u, { method: 'POST', headers, body: JSON.stringify(b || {}) });
+before(async () => {
+  fake = http.createServer((q, s) => {
+    const u = new URL(q.url, 'http://x'); let b = '';
+    q.on('data', d => b += d); q.on('end', () => {
+      const out = o => { s.setHeader('content-type', 'application/json'); s.end(JSON.stringify(o)); };
+      if (q.method === 'POST' && u.pathname === '/v1/checkout/sessions') { bought = new URLSearchParams(b); return out({ url: 'https://checkout.example/x' }); }
+      if (u.pathname === '/v1/checkout/sessions/cs_paid') return out({ payment_status: 'paid', created: now(), payment_intent: 'pi_BCDF-GHJK-LMNP', metadata: { plan: 'year', restore: 'BCDF-GHJK-LMNP' } });
+      if (u.pathname === '/v1/checkout/sessions/cs_unpaid') return out({ payment_status: 'unpaid', created: now(), metadata: { plan: 'year' } });
+      if (u.pathname === '/v1/payment_intents/search') {
+        const qy = u.searchParams.get('query'); searches.push(qy); const code = /:'([^']+)'/.exec(qy)[1], p = PAYMENTS[code];
+        return out({ data: p ? [{ id: 'pi_' + code, status: p.status || 'succeeded', created: p.created || now(), metadata: { plan: p.plan, restore: code }, latest_charge: { refunded: !!p.refunded } }] : [] });
+      }
+      const one = /^\/v1\/payment_intents\/pi_(.+)$/.exec(u.pathname); if (one) return out({ latest_charge: { refunded: !!PAYMENTS[one[1]].refunded } });
+      s.statusCode = 404; out({ error: { message: 'no' } });
+    });
+  }).listen(0); await new Promise(r => fake.on('listening', r)); fakeUrl = 'http://127.0.0.1:' + fake.address().port;
+  paid = await run({ STRIPE_SECRET_KEY: 'sk_test_x', STRIPE_API: fakeUrl, RENDER_EXTERNAL_URL: 'https://ruckus.example', CLIENT_IP_HEADER: 'cf-connecting-ip', OWNER_NAME: 'A <b>', CONTACT_EMAIL: 'hi@example.com' });
+  free = await run({});
+});
+after(() => { kids.forEach(k => { k.removeAllListeners('exit'); k.kill(); }); fake.close(); });
+let ip = 0; const from = () => ({ 'cf-connecting-ip': '10.0.0.' + ++ip });
+
+test('serves every file the page needs, and nothing else', async () => {
+  for (const [f, t] of [['/', 'text/html'], ['/sw.js', 'text/javascript'], ['/manifest.json', 'application/manifest+json'], ['/qrcode.min.js', 'text/javascript'], ['/figtree.woff2', 'font/woff2'], ['/icon-192.png', 'image/png'], ['/icon-512.png', 'image/png'], ['/icon-maskable.png', 'image/png'], ['/apple-touch-icon.png', 'image/png'], ['/share.png', 'image/png'], ['/privacy', 'text/html'], ['/terms', 'text/html'], ['/refunds', 'text/html']]) {
+    const r = await fetch(free + f); assert.equal(r.status, 200, f); assert.ok(r.headers.get('content-type').startsWith(t), f); assert.ok((await r.arrayBuffer()).byteLength > 100, f);
+  }
+  for (const f of ['/server.js', '/package.json', '/..%2fserver.js', '/pages/privacy.html']) assert.equal((await fetch(free + f)).status, 404, f);
+});
+test('fills in the site address, owner and contact safely', async () => {
+  const h = await (await fetch(paid + '/')).text(); assert.ok(h.includes('content="https://ruckus.example/share.png"')); assert.ok(!h.includes('__SITE__'));
+  const p = await (await fetch(paid + '/privacy')).text(); assert.ok(p.includes('A &lt;b&gt;')); assert.ok(p.includes('hi@example.com'));
+  for (const f of ['/', '/privacy', '/terms', '/refunds']) assert.ok(!/__[A-Z]+__/.test(await (await fetch(free + f)).text()), f);
+});
+test('without Stripe nothing can be bought or restored', async () => {
+  assert.equal((await (await fetch(free + '/api/ping')).json()).pay, false);
+  for (const a of ['buy', 'claim', 'restore']) assert.equal((await post(`${free}/api/${a}`, { plan: 'life' })).status, 404);
+});
+test('buying attaches a restore code to the payment', async () => {
+  assert.equal((await (await post(paid + '/api/buy', { plan: 'life' }, from())).json()).url, 'https://checkout.example/x');
+  const c = bought.get('payment_intent_data[metadata][restore]'); assert.match(c, /^[B-Z]{4}-[B-Z]{4}-[B-Z]{4}$/);
+  assert.equal(bought.get('metadata[restore]'), c); assert.ok(bought.get('payment_intent_data[description]').includes(c));
+  assert.equal(bought.get('payment_intent_data[metadata][plan]'), 'life'); assert.equal(bought.get('success_url'), 'https://ruckus.example/?paid={CHECKOUT_SESSION_ID}');
+  assert.equal((await post(paid + '/api/buy', { plan: 'constructor' }, from())).status, 400);
+});
+test('claiming a paid checkout gives a working pass and its code', async () => {
+  const r = await (await post(paid + '/api/claim', { id: 'cs_paid' }, from())).json(); assert.equal(r.code, 'BCDF-GHJK-LMNP'); assert.equal(r.plan, 'year');
+  assert.deepEqual(await (await post(paid + '/api/check', { token: r.token }, from())).json(), { ok: true });
+  assert.deepEqual(await (await post(paid + '/api/check', { token: r.token + 'x' }, from())).json(), { ok: false });
+  assert.equal((await post(paid + '/api/claim', { id: 'cs_unpaid' }, from())).status, 402);
+});
+test('restoring accepts messy typing', async () => {
+  for (const code of ['BCDF-GHJK-LMNP', ' bcdf ghjk lmnp ', 'bcdfghjklmnp']) {
+    const r = await post(paid + '/api/restore', { code }, from()); assert.equal(r.status, 200, code); const j = await r.json();
+    assert.equal(j.plan, 'life'); assert.equal(j.code, 'BCDF-GHJK-LMNP'); assert.deepEqual(await (await post(paid + '/api/check', { token: j.token }, from())).json(), { ok: true });
+  }
+});
+test('restoring refuses refunded, expired, unpaid and unknown codes', async () => {
+  for (const [code, want] of [['BBBB-BBBB-BBBB', 402], ['CCCC-CCCC-CCCC', 410], ['DDDD-DDDD-DDDD', 402], ['FFFF-FFFF-FFFF', 404]]) assert.equal((await post(paid + '/api/restore', { code }, from())).status, want, code);
+});
+test('a pass stops working once its payment is refunded', async () => {
+  const { token } = await (await post(paid + '/api/restore', { code: 'BCDF-GHJK-LMNP' }, from())).json(); PAYMENTS['BCDF-GHJK-LMNP'].refunded = true;
+  try { assert.deepEqual(await (await post(paid + '/api/check', { token }, from())).json(), { ok: false }); } finally { PAYMENTS['BCDF-GHJK-LMNP'].refunded = false; }
+});
+test('odd codes never reach Stripe', async () => {
+  const n = searches.length; for (const code of ["BCDF' OR status:'x", '', null, { a: 1 }, 'AAAA-AAAA-AAAA', 'B'.repeat(500)]) assert.equal((await post(paid + '/api/restore', { code }, from())).status, 400);
+  assert.equal(searches.length, n);
+});
+test('limits apply per visitor, not to everyone at once', async () => {
+  const a = from(), b = from(); let last; for (let i = 0; i < 11; i++) last = (await post(paid + '/api/room', {}, a)).status;
+  assert.equal(last, 429); assert.equal((await post(paid + '/api/room', {}, b)).status, 200);
+});

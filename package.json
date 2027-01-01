@@ -1,0 +1,9 @@
+{
+  "name": "ruckus",
+  "version": "1.0.0",
+  "private": true,
+  "description": "33 party games for one phone, or everyone's",
+  "main": "server.js",
+  "scripts": { "start": "node server.js", "test": "node --test" },
+  "engines": { "node": ">=18" }
+}

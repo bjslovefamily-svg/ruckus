@@ -1,7 +1,7 @@
 // Ruckus server: rooms for everyone's phones, plus Stripe payments. No packages needed. Run: node server.js
 const http = require('http'), fs = require('fs'), path = require('path'), crypto = require('crypto');
 const E = process.env, PORT = E.PORT || 3000, KEY = E.STRIPE_SECRET_KEY || '', CUR = (E.CURRENCY || 'nzd').toLowerCase();
-const STRIPE = E.STRIPE_API || 'https://api.stripe.com', SITE = (E.PUBLIC_URL || '').replace(/\/$/, '');
+const STRIPE = E.STRIPE_API || 'https://api.stripe.com', SITE = (E.PUBLIC_URL || E.RENDER_EXTERNAL_URL || '').replace(/\/$/, '');
 const SECRET = E.APP_SECRET || crypto.createHash('sha256').update('ruckus' + KEY).digest('hex');
 // Prices are in cents. Change them here.
 const PLANS = {
@@ -12,13 +12,22 @@ const PLANS = {
 const money = c => new Intl.NumberFormat('en', { style: 'currency', currency: CUR }).format(c / 100);
 const PAY = !!(KEY && SITE);
 const rooms = new Map();
-const FILES = { '/': ['index.html', 'text/html; charset=utf-8'], '/index.html': ['index.html', 'text/html; charset=utf-8'], '/manifest.json': ['manifest.json', 'application/manifest+json'], '/icon.svg': ['icon.svg', 'image/svg+xml'], '/sw.js': ['sw.js', 'text/javascript'] };
+const TYPES = { html: 'text/html; charset=utf-8', js: 'text/javascript', json: 'application/manifest+json', svg: 'image/svg+xml', png: 'image/png', woff2: 'font/woff2', txt: 'text/plain; charset=utf-8' };
+const esc = t => String(t).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`).replace(/&#38;/g, '&amp;').replace(/&#60;/g, '&lt;').replace(/&#62;/g, '&gt;');
+const FILL = { SITE: esc(SITE), OWNER: esc(E.OWNER_NAME || 'the person who runs this site'), EMAIL: E.CONTACT_EMAIL ? `<a href="mailto:${esc(E.CONTACT_EMAIL)}">${esc(E.CONTACT_EMAIL)}</a>` : 'the contact address, which is being added' };
+// Everything that can be downloaded, loaded once at start. Nothing outside this list is ever served.
+const FILES = {};
+const add = (url, file) => { const ext = file.split('.').pop(); let body = fs.readFileSync(path.join(__dirname, file)); if (ext === 'html') body = Buffer.from(body.toString().replace(/__(SITE|OWNER|EMAIL)__/g, (_, k) => FILL[k])); FILES[url] = { type: TYPES[ext], body, tag: '"' + crypto.createHash('sha1').update(body).digest('base64url') + '"' }; };
+for (const f of fs.readdirSync(path.join(__dirname, 'public'))) if (TYPES[f.split('.').pop()]) add('/' + f, 'public/' + f);
+FILES['/'] = FILES['/index.html'];
+for (const n of ['privacy', 'terms', 'refunds']) add('/' + n, `pages/${n}.html`);
 
 const json = (res, code, body) => { res.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(JSON.stringify(body)); };
 const read = req => new Promise((ok, no) => { let s = ''; req.on('data', d => { s += d; if (s.length > 20000) { no(new Error('too big')); req.destroy(); } }); req.on('end', () => { try { ok(JSON.parse(s || '{}')); } catch (e) { no(e); } }); req.on('error', no); });
-// simple per-address limit
+// simple per-address limit. CLIENT_IP_HEADER names the header your host puts the visitor's address in.
+const visitor = req => (E.CLIENT_IP_HEADER && req.headers[E.CLIENT_IP_HEADER.toLowerCase()]) || (E.TRUST_PROXY && String(req.headers['x-forwarded-for'] || '').split(',').pop().trim()) || req.socket.remoteAddress;
 const hits = new Map(); setInterval(() => hits.clear(), 10000).unref();
-const flood = (req, kind, max) => { const k = kind + (E.TRUST_PROXY ? String(req.headers['x-forwarded-for'] || '').split(',').pop().trim() : req.socket.remoteAddress); const n = (hits.get(k) || 0) + 1; hits.set(k, n); return n > max; };
+const flood = (req, kind, max) => { const k = kind + visitor(req); const n = (hits.get(k) || 0) + 1; hits.set(k, n); return n > max; };
 
 const stripe = async (method, p, form) => {
   const r = await fetch(STRIPE + '/v1/' + p, { method, headers: { authorization: 'Bearer ' + KEY, 'content-type': 'application/x-www-form-urlencoded' }, body: form && new URLSearchParams(form) });
@@ -27,6 +36,12 @@ const stripe = async (method, p, form) => {
 const sign = o => { const b = Buffer.from(JSON.stringify(o)).toString('base64url'); return b + '.' + crypto.createHmac('sha256', SECRET).update(b).digest('base64url'); };
 const open = t => { const [b, m] = String(t || '').split('.'); if (!b || !m) return null; const w = crypto.createHmac('sha256', SECRET).update(b).digest(), g = Buffer.from(m, 'base64url'); if (g.length !== w.length || !crypto.timingSafeEqual(g, w)) return null; try { return JSON.parse(Buffer.from(b, 'base64url')); } catch (e) { return null; } };
 
+// Restore codes live on the Stripe payment, so a buyer can get their pass back without an account.
+const ABC = 'BCDFGHJKLMNPRSTVWXZ', letters = n => Array.from({ length: n }, () => ABC[crypto.randomInt(ABC.length)]).join('');
+const newCode = () => [letters(4), letters(4), letters(4)].join('-');
+const tidy = c => { const t = typeof c === 'string' && c.length < 60 ? c.toUpperCase().replace(/[\s-]/g, '') : ''; return /^[BCDFGHJKLMNPRSTVWXZ]{12}$/.test(t) ? t.match(/.{4}/g).join('-') : null; };
+const pass = (plan, created, code, pi, sub) => { const exp = PLANS[plan].days ? (created + PLANS[plan].days * 86400) * 1000 : 0; return { plan, exp, code, token: sign({ plan, exp, pi: pi || null, sub: sub || null }) }; };
+
 const events = (req, res) => { res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive', 'x-accel-buffering': 'no' }); res.write(':\n\n'); const t = setInterval(() => res.write(':\n\n'), 20000); req.on('close', () => clearInterval(t)); };
 const push = (res, o) => { if (res && !res.writableEnded && res.writableLength < 500000) res.write('data: ' + JSON.stringify(o) + '\n\n'); };
 const same = (a, b) => { a = Buffer.from(String(a || '')); b = Buffer.from(String(b)); return a.length === b.length && crypto.timingSafeEqual(a, b); };
@@ -34,12 +49,16 @@ setInterval(() => { for (const [c, r] of rooms) if (!r.host && Date.now() - r.se
 
 const server = http.createServer(async (req, res) => {
   try {
-    const u = new URL(req.url, 'http://x'), p = u.pathname; res.setHeader('x-content-type-options', 'nosniff');
-    if (req.method === 'GET' && FILES[p]) { const [f, t] = FILES[p]; res.writeHead(200, { 'content-type': t, 'cache-control': 'no-cache' }); return fs.createReadStream(path.join(__dirname, f)).on('error', () => res.end()).pipe(res); }
+    const u = new URL(req.url, 'http://x'), p = u.pathname; res.setHeader('x-content-type-options', 'nosniff'); res.setHeader('referrer-policy', 'strict-origin-when-cross-origin'); res.setHeader('x-frame-options', 'SAMEORIGIN');
+    if ((req.method === 'GET' || req.method === 'HEAD') && Object.hasOwn(FILES, p)) {
+      const f = FILES[p], h = { 'content-type': f.type, 'cache-control': 'no-cache', etag: f.tag };
+      if (req.headers['if-none-match'] === f.tag) { res.writeHead(304, h); return res.end(); }
+      res.writeHead(200, { ...h, 'content-length': f.body.length }); return res.end(req.method === 'HEAD' ? undefined : f.body);
+    }
     if (p === '/api/ping') return json(res, 200, { ruckus: 1, pay: PAY, prices: Object.fromEntries(Object.entries(PLANS).map(([k, v]) => [k, money(v.cents)])) });
     if (p === '/api/room' && req.method === 'POST') {
       if (flood(req, 'room', 10) || rooms.size > 5000) return json(res, 429, {});
-      let code; do code = Array.from({ length: 4 }, () => 'BCDFGHJKLMNPRSTVWXZ'[crypto.randomInt(19)]).join(''); while (rooms.has(code));
+      let code; do code = letters(4); while (rooms.has(code));
       const key = crypto.randomBytes(18).toString('base64url'); rooms.set(code, { key, host: null, pl: new Map(), seen: Date.now() }); return json(res, 200, { code, key });
     }
     const m = /^\/api\/room\/([A-Z]{4})(\/events|\/send)?$/.exec(p);
@@ -65,7 +84,9 @@ const server = http.createServer(async (req, res) => {
       const b = await read(req);
       if (p === '/api/buy') {
         const pl = Object.hasOwn(PLANS, b.plan) && PLANS[b.plan]; if (!pl) return json(res, 400, {});
-        const f = { mode: pl.every ? 'subscription' : 'payment', 'line_items[0][quantity]': 1, 'line_items[0][price_data][currency]': CUR, 'line_items[0][price_data][unit_amount]': pl.cents, 'line_items[0][price_data][product_data][name]': pl.name, 'metadata[plan]': b.plan, success_url: SITE + '/?paid={CHECKOUT_SESSION_ID}', cancel_url: SITE + '/' };
+        const code = newCode(), note = `${pl.name}. Restore code: ${code}`;
+        const f = { mode: pl.every ? 'subscription' : 'payment', 'line_items[0][quantity]': 1, 'line_items[0][price_data][currency]': CUR, 'line_items[0][price_data][unit_amount]': pl.cents, 'line_items[0][price_data][product_data][name]': pl.name, 'line_items[0][price_data][product_data][description]': 'Restore code: ' + code, 'metadata[plan]': b.plan, 'metadata[restore]': code, success_url: SITE + '/?paid={CHECKOUT_SESSION_ID}', cancel_url: SITE + '/' };
+        if (!pl.every) Object.assign(f, { 'payment_intent_data[description]': note, 'payment_intent_data[metadata][plan]': b.plan, 'payment_intent_data[metadata][restore]': code });
         if (pl.every) f['line_items[0][price_data][recurring][interval]'] = pl.every;
         return json(res, 200, { url: (await stripe('POST', 'checkout/sessions', f)).url });
       }
@@ -73,11 +94,18 @@ const server = http.createServer(async (req, res) => {
         if (!/^cs_[A-Za-z0-9_]+$/.test(b.id || '')) return json(res, 400, {});
         const s = await stripe('GET', 'checkout/sessions/' + b.id), plan = s.metadata && s.metadata.plan;
         if (s.payment_status !== 'paid' || !Object.hasOwn(PLANS, plan || '')) return json(res, 402, {});
-        const exp = PLANS[plan].days ? (s.created + PLANS[plan].days * 86400) * 1000 : 0;
-        return json(res, 200, { plan, exp, token: sign({ plan, exp, sub: s.subscription || null }) });
+        return json(res, 200, pass(plan, s.created, s.metadata.restore, s.payment_intent, s.subscription));
+      }
+      if (p === '/api/restore') {
+        const code = tidy(b.code); if (!code) return json(res, 400, {});
+        const q = new URLSearchParams({ query: `metadata['restore']:'${code}'`, 'expand[]': 'data.latest_charge' });
+        const s = (await stripe('GET', 'payment_intents/search?' + q)).data[0]; if (!s) return json(res, 404, {});
+        const plan = s.metadata && s.metadata.plan; if (s.status !== 'succeeded' || !Object.hasOwn(PLANS, plan || '') || (s.latest_charge && s.latest_charge.refunded)) return json(res, 402, {});
+        const t = pass(plan, s.created, code, s.id); return t.exp && t.exp < Date.now() ? json(res, 410, {}) : json(res, 200, t);
       }
       if (p === '/api/check') {
         const t = open(b.token); if (!t || (t.exp && t.exp < Date.now())) return json(res, 200, { ok: false });
+        if (t.pi) { const s = await stripe('GET', 'payment_intents/' + encodeURIComponent(t.pi) + '?expand[]=latest_charge'); if (s.latest_charge && s.latest_charge.refunded) return json(res, 200, { ok: false }); }
         if (t.sub) { const s = await stripe('GET', 'subscriptions/' + encodeURIComponent(t.sub)); if (!['active', 'trialing', 'past_due'].includes(s.status)) return json(res, 200, { ok: false }); }
         return json(res, 200, { ok: true });
       }
@@ -85,4 +113,7 @@ const server = http.createServer(async (req, res) => {
     json(res, 404, {});
   } catch (e) { console.error(e.message); if (!res.headersSent) json(res, 500, {}); else res.end(); }
 });
-server.listen(PORT, () => console.log(`Ruckus is on http://localhost:${PORT}  payments ${PAY ? 'on' : 'off (set STRIPE_SECRET_KEY and PUBLIC_URL)'}`));
+server.listen(PORT, () => {
+  console.log(`Ruckus is on http://localhost:${server.address().port}  payments ${PAY ? 'on' : 'off (set STRIPE_SECRET_KEY and PUBLIC_URL)'}`);
+  if (PAY && !(E.OWNER_NAME && E.CONTACT_EMAIL)) console.warn('Set OWNER_NAME and CONTACT_EMAIL before you charge real people. The terms, privacy and refund pages need them.');
+});

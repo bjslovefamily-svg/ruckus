@@ -1,30 +1,43 @@
 # Ruckus party games
 
-31 party games that run in any browser. Needs Node.js 18 or newer. No packages to install.
+33 party games that run in any browser and install like an app. Needs Node.js 18 or newer. No packages to install.
 
 ## Try it on your computer
 1. Open a terminal in this folder and run `node server.js`
 2. Open http://localhost:3000
 3. Phones on the same Wi-Fi can join at `http://YOUR-COMPUTER-IP:3000`
 
-## Put it online
-Upload this folder to any host that runs Node (start command: `node server.js`). Use one server instance, because rooms live in its memory and close if it restarts. The site needs an https address for the microphone game, offline play and payments.
+Installing, offline play and the microphone game need an https address, so try those once the site is online.
+
+## Put it online with Render
+1. Put this folder in a GitHub repository.
+2. In Render, choose **New**, then **Blueprint**, and pick the repository. `render.yaml` fills in the setup.
+3. Enter `OWNER_NAME` and `CONTACT_EMAIL`. They appear publicly on the privacy, terms and refund pages.
+4. Render gives you an https address. Open it on your phone.
+
+The free plan sleeps when nobody is using the site, so the first visitor after a quiet spell waits while it wakes. Rooms live in the server's memory: updating or restarting the site closes them, and you must run only one instance.
 
 ## Turn payments on
-Payments use Stripe Checkout. Set these on your host, never in the code:
+Until this is done, the shop says passes are coming soon. Add these in your host's settings, never in the code:
 
 | Setting | What it is |
 |---|---|
 | `STRIPE_SECRET_KEY` | From your Stripe dashboard. Start with the `sk_test_` one |
-| `PUBLIC_URL` | Your address, such as `https://yourgame.com` |
-| `APP_SECRET` | Any long random text. Keeps passes valid if your Stripe key changes |
+| `PUBLIC_URL` | Your own address, such as `https://yourgame.com`. Not needed on a Render address |
+| `APP_SECRET` | Long random text that signs passes. Render makes one for you |
 | `CURRENCY` | Optional, such as `usd`. Default is `nzd` |
-| `TRUST_PROXY` | Set to `1` if your host sits behind a proxy |
+| `CLIENT_IP_HEADER` | The header your host puts the visitor's address in. Set for Render already |
+| `TRUST_PROXY` | On other hosts behind one proxy, set to `1` to use `X-Forwarded-For` |
 
-Prices are at the top of `server.js`. Which payment methods show up is chosen in your Stripe dashboard.
+Prices are at the top of `server.js`. Payment methods are chosen in your Stripe dashboard.
+
+## Restore codes
+Each buyer gets a code such as `BCDF-GHJK-LMNP`, shown in the shop after paying. Entering it on another device brings the pass back. To look one up for someone, open their payment in Stripe: the code is in its description. A full refund in Stripe ends the pass and its code.
 
 ## Before you charge real people
-- Test every plan with a Stripe test key.
-- Add a privacy policy, terms and a refund policy.
-- The pass is remembered in the buyer's browser. There are no accounts, so clearing the browser loses it.
+- Buy every plan with a Stripe test key, then restore one on a second device.
+- Read `pages/`. The privacy, terms and refund pages are drafts, not legal advice. The 7 day refund window is a suggestion.
 - The game code is visible in the browser, so a determined person could unlock it without paying.
+
+## Check it works
+`npm test` runs the server against a pretend Stripe. Nothing is charged.
