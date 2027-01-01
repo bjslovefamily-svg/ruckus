@@ -1,6 +1,6 @@
 # Ruckus party games
 
-33 party games that run in any browser and install like an app. Needs Node.js 18 or newer. No packages to install.
+38 party games that run in any browser and install like an app. Needs Node.js 18 or newer. No packages to install.
 
 ## Try it on your computer
 1. Open a terminal in this folder and run `node server.js`

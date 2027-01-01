@@ -47,7 +47,7 @@ test('fills in the site address, owner and contact safely', async () => {
 });
 test('most games are free, and every paid game exists', async () => {
   const h = await (await fetch(free + '/')).text(), paidIds = eval(/const PAID=(\[[^\]]*\])/.exec(h)[1]);
-  assert.ok(paidIds.length > 0 && paidIds.length < 33 / 2); for (const id of paidIds) assert.ok(h.includes(`{id:'${id}',`) || h.includes(`'${id}|`), id);
+  assert.ok(paidIds.length > 0 && paidIds.length < 38 / 2); for (const id of paidIds) assert.ok(h.includes(`{id:'${id}',`) || h.includes(`'${id}|`), id);
 });
 test('Forehead has full, tidy decks of famous people', async () => {
   const h = await (await fetch(free + '/')).text(), W = s => s.split('|'), F = new Function('W', /const FAMOUS=\{[^]*?\};/.exec(h)[0] + 'return FAMOUS')(W);
