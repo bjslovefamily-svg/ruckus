@@ -23,6 +23,8 @@ const add = (url, file) => { const ext = file.split('.').pop(); let body = fs.re
 for (const f of fs.readdirSync(path.join(__dirname, 'public'))) if (TYPES[f.split('.').pop()]) add('/' + f, 'public/' + f);
 for (const f of fs.readdirSync(path.join(__dirname, 'public/art'))) if (f.endsWith('.webp')) add('/art/' + f, 'public/art/' + f);
 FILES['/'] = FILES['/index.html'];
+// Lets the page ask the browser whether the app is already installed on this device
+if (SITE) { const f = FILES['/manifest.json'], m = JSON.parse(f.body); m.related_applications = [{ platform: 'webapp', url: SITE + '/manifest.json' }]; f.body = Buffer.from(JSON.stringify(m)); f.tag = f.tag.replace(/"$/, '-s"'); }
 for (const n of ['privacy', 'terms', 'refunds']) add('/' + n, `pages/${n}.html`);
 
 const json = (res, code, body) => { res.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(JSON.stringify(body)); };
