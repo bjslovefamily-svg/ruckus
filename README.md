@@ -49,3 +49,7 @@ Each buyer gets a code such as `BCDF-GHJK-LMNP`, shown in the shop after paying.
 ## Game pictures
 
 The pictures in `public/art` are drawn by `tools/art/build.js` from the scenes in `tools/art/scenes.js`. After adding a game, add a scene with the same id and run `node tools/art/build.js` (needs Playwright with Chromium). The app itself does not need this step.
+
+## Android app file
+
+`public/ruckus.apk` is a small app that shows the website full screen, for phones whose browser cannot install websites (Android Go). The website inside it updates by itself. To change the app, edit `android/`, raise `versionCode` in `android/AndroidManifest.xml` and run `android/build.sh`. Updates must be signed with the same private key, which is never stored in this repository.

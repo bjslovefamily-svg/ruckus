@@ -510,8 +510,8 @@ $('bpass').onclick=()=>shop();$('shopback').onclick=home;
 $('codecp').onclick=async()=>{try{await navigator.clipboard.writeText(store.pass.code);$('codecp').textContent='Copied'}catch(e){getSelection().selectAllChildren($('codetx'))}setTimeout(()=>$('codecp').textContent='Copy',2000)};
 $('restore').onsubmit=async e=>{e.preventDefault();const m=$('rcst');m.textContent='Checking...';try{const r=await fetch('api/restore',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({code:$('rcin').value})});if(r.ok){store.pass=await r.json();keep();$('rcin').value='';shop();$('shopst').textContent='Pass restored. '+$('shopst').textContent}else m.textContent={400:'A restore code is 12 letters, like BCDF-GHJK-LMNP.',404:'No pass has that code. If you paid in the last few minutes, wait a little and try again.',402:'That payment was refunded or did not go through.',410:'That pass has ended.',429:'Too many tries. Wait an hour, then try again.'}[r.status]||'That did not work. Try again in a moment.'}catch(x){m.textContent='You seem to be offline. Try again when you are connected.'}};
 /* installing: one tap wherever the browser allows it. Apple allows no install button, so iPhones and iPads get the taps as pictures and an arrow */
-let ask2=null;const UA=navigator.userAgent,inApp=()=>matchMedia('(display-mode: standalone)').matches||navigator.standalone,ipad=/iPad/.test(UA)||(/Macintosh/.test(UA)&&navigator.maxTouchPoints>1),ios=ipad||/iPhone|iPod/.test(UA),droid=/Android/.test(UA),
- trapped=/FBAN|FBAV|Instagram|musical_ly|BytedanceWebview|TikTok|Snapchat|Pinterest|Line\/|; wv\)/i.test(UA),canAsk='onbeforeinstallprompt'in window,devName=ipad?'iPad':ios?'iPhone':droid?(/Mobile/.test(UA)?'phone':'tablet'):'computer',
+let ask2=null;const UA=navigator.userAgent,inApp=()=>/RuckusApp\//.test(UA)||matchMedia('(display-mode: standalone)').matches||navigator.standalone,ipad=/iPad/.test(UA)||(/Macintosh/.test(UA)&&navigator.maxTouchPoints>1),ios=ipad||/iPhone|iPod/.test(UA),droid=/Android/.test(UA),
+ trapped=!/RuckusApp\//.test(UA)&&/FBAN|FBAV|Instagram|musical_ly|BytedanceWebview|TikTok|Snapchat|Pinterest|Line\/|; wv\)/i.test(UA),canAsk='onbeforeinstallprompt'in window,devName=ipad?'iPad':ios?'iPhone':droid?(/Mobile/.test(UA)?'phone':'tablet'):'computer',
  ICO={share:'<svg viewBox="0 0 24 24" fill="none" stroke="#0a7aff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V3M8 6.5L12 2.5l4 4M7 10H5v11h14V10h-2"/></svg>',dots:'<svg viewBox="0 0 24 24" fill="#17181c"><circle cx="5" cy="12" r="2.3"/><circle cx="12" cy="12" r="2.3"/><circle cx="19" cy="12" r="2.3"/></svg>',add:'<svg viewBox="0 0 24 24" fill="none" stroke="#17181c" stroke-width="2" stroke-linecap="round"><rect x="3" y="3" width="18" height="18" rx="4"/><path d="M12 8v8M8 12h8"/></svg>'};
 const instBtn=()=>$('binstall').hidden=!!(window.claude||inApp());instBtn();$('instfor').textContent=`Free on this ${devName}`;
 const instBox=(h,body,go,run)=>{const d=$('inst');$('insth').textContent=h;$('instb').replaceChildren(...body);$('instgo').hidden=!go;$('instgo').textContent=go||'';$('instgo').onclick=run||null;$('instgo').disabled=false;d.className='';$('instarrow').hidden=true;waiting=false;if(!d.open)d.showModal()},
@@ -521,20 +521,17 @@ let waiting=false;const why=()=>{const v=(/(?:SamsungBrowser|EdgA|OPR|Chrome)\/\
 const instApple=()=>{const chrome=/CriOS|EdgiOS|FxiOS/.test(UA),menu=!chrome&&!ipad&&+(/Version\/(\d+)/.exec(UA)||[])[1]>=26,top=ipad||chrome;
  instBox('Quick install',[taps(...(menu?[['dots','Tap the dots']]:[]),['share','Tap Share'],['add','Tap Add to Home Screen'])]);
  instPoint(top?'top:8px;right:'+(ipad?'84px':'44px')+';rotate:180deg':'bottom:14px;'+(menu?'right:22px':'left:calc(50% - 26px)'))};
+const getApk=()=>{location.href='ruckus.apk';instBox('Downloading Ruckus',[instPic(),el('p','',"Open the file when it's done.")],'Download again',getApk)};
 const instGo=async()=>{
  if(trapped){const u=location.host+'/?install';if(droid){location.href=`intent://${u}#Intent;scheme=https;package=com.android.chrome;end`}else location.href='x-safari-https://'+u;instBox('Open in '+(droid?'Chrome':'Safari'),[el('p','',`This app blocks installs. If ${droid?'Chrome':'Safari'} didn't open by itself, copy the link and paste it there.`)],'Copy link',copy);return}
  if(ios){instApple();return}
  if(canAsk&&!ask2){$('instlab').textContent='...';for(let i=0;i<30&&!ask2;i++)await new Promise(r=>setTimeout(r,100));$('instlab').textContent='Install'}
  if(ask2){const a=ask2;ask2=null;$('inst').close();try{a.prompt();const c=await a.userChoice;if(c?.outcome=='accepted'){const b=el('div','instbar');b.append(el('i'));b.firstChild.style.animationDuration='30s';instBox('Installing Ruckus',[instPic(),b]);setTimeout(()=>{if(b.isConnected)instBox('Still installing',[instPic(),el('p','',`Your ${devName} is taking longer than usual.`),why()])},40000)}}catch(e){instBox('Ready to install',[],'Install',()=>{location.href='/?install'})}return}
- const toChrome=()=>{location.href=`intent://${location.host}/?install&c=1#Intent;scheme=https;package=com.android.chrome;end`},moved=new URLSearchParams(location.search).has('c');
- if(canAsk&&droid&&!moved&&(/SamsungBrowser|EdgA|OPR|Firefox|Version\//.test(UA)||document.referrer.startsWith('android-app://'))){toChrome();return}
  if(canAsk){let on=[];try{on=await navigator.getInstalledRelatedApps?.()||[]}catch(e){}
-  if(on.length){instBox('You already have it',[instPic(),el('p','',`Ruckus is in the apps on this ${devName}.`)]);return}
-  /* Chrome can hold its install pop-up back for about 30 seconds on a first visit. Wait for it, then the button turns on */
-  const left=Math.max(6,36-performance.now()/1000),bar=el('div','instbar');bar.append(el('i'));bar.firstChild.style.animationDuration=left+'s';
-  instBox('Getting Ruckus ready',[instPic(),bar],'One moment...');$('instgo').disabled=true;waiting=true;const mine=bar;
-  setTimeout(()=>{if(!waiting||!mine.isConnected)return;const out=droid&&!moved;instBox('Not ready yet',[instPic(),why()],out?'Open in Chrome':'Try again',out?toChrome:()=>{location.href='/?install&c=1'});waiting=true},(left+4)*1000);return}
- if(droid){location.href=`intent://${location.host}/?install#Intent;scheme=https;package=com.android.chrome;end`;return}
+  if(on.length){instBox('You already have it',[instPic(),el('p','',`Ruckus is in the apps on this ${devName}.`)]);return}}
+ /* Android Go phones cannot install websites, so Android gets the app file instead */
+ if(droid){getApk();return}
+ if(canAsk){instBox('Not ready yet',[instPic(),why()],'Try again',()=>{location.href='/?install'});waiting=true;return}
  if(/Macintosh/.test(UA)&&/Safari/.test(UA)&&!/Chrome|Firefox/.test(UA)){instBox('Quick install',[taps(['share','Click File at the top'],['add','Click Add to Dock'])]);return}
  instBox('Use Chrome or Edge',[el('p','',"This browser can't install apps. Paste the link into Chrome or Edge.")],'Copy link',copy)};
 addEventListener('beforeinstallprompt',e=>{e.preventDefault();ask2=e;instBtn();if(waiting&&$('inst').open)instBox('Ready to install',[instPic()],'Install',instGo)});addEventListener('appinstalled',()=>{ask2=null;$('binstall').hidden=true;instBox('Ruckus is installed!',[el('p','',`Open it from the new icon on this ${devName}.`)])});
