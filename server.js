@@ -17,9 +17,11 @@ const rooms = new Map();
 const TYPES = { html: 'text/html; charset=utf-8', js: 'text/javascript', json: 'application/manifest+json', svg: 'image/svg+xml', png: 'image/png', webp: 'image/webp', woff2: 'font/woff2', txt: 'text/plain; charset=utf-8', apk: 'application/vnd.android.package-archive' };
 const esc = t => String(t).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`).replace(/&#38;/g, '&amp;').replace(/&#60;/g, '&lt;').replace(/&#62;/g, '&gt;');
 const FILL = { SITE: esc(SITE), OWNER: esc(E.OWNER_NAME || 'the person who runs this site'), EMAIL: E.CONTACT_EMAIL ? `<a href="mailto:${esc(E.CONTACT_EMAIL)}">${esc(E.CONTACT_EMAIL)}</a>` : 'the contact address, which is being added' };
+// Which page this is. An open app compares it with the one it has, and refreshes itself when they differ
+const VER = FILL.VER = crypto.createHash('sha1').update(fs.readFileSync(path.join(__dirname, 'public/index.html'))).digest('base64url').slice(0, 10);
 // Everything that can be downloaded, loaded once at start. Nothing outside this list is ever served.
 const FILES = {};
-const add = (url, file) => { const ext = file.split('.').pop(); let body = fs.readFileSync(path.join(__dirname, file)); if (ext === 'html') body = Buffer.from(body.toString().replace(/__(SITE|OWNER|EMAIL)__/g, (_, k) => FILL[k])); FILES[url] = { type: TYPES[ext], body, tag: '"' + crypto.createHash('sha1').update(body).digest('base64url') + '"' }; };
+const add = (url, file) => { const ext = file.split('.').pop(); let body = fs.readFileSync(path.join(__dirname, file)); if (ext === 'html') body = Buffer.from(body.toString().replace(/__(SITE|OWNER|EMAIL|VER)__/g, (_, k) => FILL[k])); FILES[url] = { type: TYPES[ext], body, tag: '"' + crypto.createHash('sha1').update(body).digest('base64url') + '"' }; };
 for (const f of fs.readdirSync(path.join(__dirname, 'public'))) if (TYPES[f.split('.').pop()]) add('/' + f, 'public/' + f);
 for (const f of fs.readdirSync(path.join(__dirname, 'public/art'))) if (f.endsWith('.webp')) add('/art/' + f, 'public/art/' + f);
 FILES['/'] = FILES['/index.html'];
@@ -85,7 +87,7 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200, { ...h, 'content-length': f.body.length }); return res.end(req.method === 'HEAD' ? undefined : f.body);
     }
     if (p === '/install') { res.writeHead(302, { location: '/?install', 'cache-control': 'no-cache' }); return res.end(); }
-    if (p === '/api/ping') return json(res, 200, { ruckus: 1, pay: PAY, test: PAY && /^.k_test_/.test(KEY), ad: AD, prices: Object.fromEntries(Object.entries(PLANS).map(([k, v]) => [k, money(v.cents)])) });
+    if (p === '/api/ping') return json(res, 200, { ruckus: 1, v: VER, pay: PAY, test: PAY && /^.k_test_/.test(KEY), ad: AD, prices: Object.fromEntries(Object.entries(PLANS).map(([k, v]) => [k, money(v.cents)])) });
     if (p === '/api/room' && req.method === 'POST') {
       if (flood(req, 'room', 10) || rooms.size > 5000) return json(res, 429, {});
       const b = await read(req).catch(() => ({})); let code;

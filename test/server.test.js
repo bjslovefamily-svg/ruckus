@@ -45,6 +45,9 @@ test('the install link opens the install box, and every app icon exists', async 
   const m = await (await fetch(free + '/manifest.json')).json(); for (const i of m.icons) { const b = Buffer.from(await (await fetch(free + '/' + i.src)).arrayBuffer()); assert.equal(`${b.readUInt32BE(16)}x${b.readUInt32BE(20)}`, i.sizes, i.src); }
   const own = (await (await fetch(paid + '/manifest.json')).json()).related_applications; assert.deepEqual(own, [{ platform: 'webapp', url: 'https://ruckus.example/manifest.json' }]);
 });
+test('the page knows its own version, so an open app can refresh itself', async () => {
+  const { v } = await (await fetch(free + '/api/ping')).json(), h = await (await fetch(free + '/')).text(); assert.match(v, /^[\w-]{10}$/); assert.ok(h.includes(`VER='${v}'`));
+});
 test('the Android app downloads as a signed app file', async () => {
   const r = await fetch(free + '/ruckus.apk'), b = Buffer.from(await r.arrayBuffer()); assert.equal(r.status, 200); assert.equal(r.headers.get('content-type'), 'application/vnd.android.package-archive');
   assert.match(r.headers.get('content-disposition'), /attachment; filename="Ruckus.apk"/); assert.equal(b.subarray(0, 2).toString(), 'PK'); assert.ok(b.includes('APK Sig Block 42'));
