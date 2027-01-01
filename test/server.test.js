@@ -52,7 +52,7 @@ test('most games are free, and every paid game exists', async () => {
 test('Forehead has full, tidy decks of famous people', async () => {
   const h = await (await fetch(free + '/')).text(), W = s => s.split('|'), F = new Function('W', /const FAMOUS=\{[^]*?\};/.exec(h)[0] + 'return FAMOUS')(W);
   assert.deepEqual(Object.keys(F), ['Celebrities', 'Sports stars', 'Characters', 'History']);
-  const all = Object.values(F).flat(); assert.equal(new Set(all).size, all.length); for (const d of Object.values(F)) assert.ok(d.length >= 30); for (const w of all) assert.ok(w === w.trim() && w.length > 1 && w.length < 26, w);
+  const all = Object.values(F).flat(); assert.equal(new Set(all).size, all.length); for (const d of Object.values(F)) assert.ok(d.length >= 75); for (const w of all) assert.ok(w === w.trim() && w.length > 1 && w.length < 26, w);
 });
 test('legal pages keep paragraphs out of headings', async () => {
   for (const f of ['/privacy', '/terms', '/refunds']) for (const m of (await (await fetch(free + f)).text()).matchAll(/<h2>([^]*?)<\/h2>/g)) assert.ok(m[1].length < 40, f);
