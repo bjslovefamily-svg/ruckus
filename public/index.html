@@ -529,7 +529,7 @@ const instGo=async()=>{
  if(canAsk&&droid&&/SamsungBrowser|EdgA|OPR|Firefox|Version\//.test(UA)){location.href=`intent://${location.host}/?install#Intent;scheme=https;package=com.android.chrome;end`;return}
  if(canAsk){let on=[];try{on=await navigator.getInstalledRelatedApps?.()||[]}catch(e){}
   if(on.length){instBox('Ruckus is already here',[instPic(),el('p','',droid?`It can hide in the full app list. Swipe up on your ${devName}'s home screen and look for this icon.`:'Look for this icon in your apps.')]);return}
-  if(droid){instBox('Quick install',[taps(['more','Tap the dots'],['add','Tap Install or Add to Home screen'])]);instPoint('top:8px;right:4px;rotate:180deg')}else instBox('Quick install',[taps(['add','Click the install icon at the end of the address bar'])]);waiting=true;return}
+  if(droid){instBox('Quick install',[taps(['more','Tap the dots'],['add','Tap Install or Add to Home screen']),el('p','',"Can't see that? Tap Open in Chrome in the same menu, then try again.")]);instPoint('top:8px;right:4px;rotate:180deg')}else instBox('Quick install',[taps(['add','Click the install icon at the end of the address bar'])]);waiting=true;return}
  if(droid){location.href=`intent://${location.host}/?install#Intent;scheme=https;package=com.android.chrome;end`;return}
  if(/Macintosh/.test(UA)&&/Safari/.test(UA)&&!/Chrome|Firefox/.test(UA)){instBox('Quick install',[taps(['share','Click File at the top'],['add','Click Add to Dock'])]);return}
  instBox('Use Chrome or Edge',[el('p','',"This browser can't install apps. Paste the link into Chrome or Edge.")],'Copy link',copy)};
