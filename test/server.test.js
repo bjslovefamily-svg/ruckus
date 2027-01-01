@@ -47,12 +47,19 @@ test('fills in the site address, owner and contact safely', async () => {
 });
 test('most games are free, and every paid game exists', async () => {
   const h = await (await fetch(free + '/')).text(), paidIds = eval(/const PAID=(\[[^\]]*\])/.exec(h)[1]);
-  assert.ok(paidIds.length > 0 && paidIds.length < 38 / 2); for (const id of paidIds) assert.ok(h.includes(`{id:'${id}',`) || h.includes(`'${id}|`), id);
+  assert.ok(paidIds.length > 0 && paidIds.length < 58 / 2); for (const id of paidIds) assert.ok(h.includes(`{id:'${id}',`) || h.includes(`'${id}|`), id);
 });
 test('Forehead has full, tidy decks of famous people', async () => {
   const h = await (await fetch(free + '/')).text(), W = s => s.split('|'), F = new Function('W', /const FAMOUS=\{[^]*?\};/.exec(h)[0] + 'return FAMOUS')(W);
   assert.deepEqual(Object.keys(F), ['Celebrities', 'Sports stars', 'Characters', 'History']);
   const all = Object.values(F).flat(); assert.equal(new Set(all).size, all.length); for (const d of Object.values(F)) assert.ok(d.length >= 75); for (const w of all) assert.ok(w === w.trim() && w.length > 1 && w.length < 26, w);
+});
+test('every game has a picture, and the truth or dare levels are full', async () => {
+  const h = await (await fetch(free + '/')).text(), W = s => s.split('|'), ids = [...h.matchAll(/^\{id:'(\w+)'/gm)].map(m => m[1]), art = h.slice(h.indexOf('/* box-lid pictures'), h.indexOf('/* ---------- arcade: one'));
+  const A = new Function(art + ';return ART')(), arcade = ['bumper', 'paint', 'hail', 'kick', 'kart', 'coins', 'tag', 'crown', 'beam', 'trail'], all = [...ids, ...arcade];
+  assert.equal(all.length, 58); assert.equal(new Set(all).size, 58); for (const id of all) { assert.ok(A[id]?.length > 400, id); assert.ok(!/undefined|NaN/.test(A[id]), id); }
+  const H = new Function('W', /const HEAT=\{[^]*?\)\}\};/.exec(h)[0] + 'return HEAT')(W); assert.deepEqual(Object.keys(H), ['Normal', 'Spicy', 'Extreme']);
+  for (const l of Object.values(H)) for (const k of ['t', 'd']) { assert.ok(l[k].length >= 18); assert.equal(new Set(l[k]).size, l[k].length); }
 });
 test('legal pages keep paragraphs out of headings', async () => {
   for (const f of ['/privacy', '/terms', '/refunds']) for (const m of (await (await fetch(free + f)).text()).matchAll(/<h2>([^]*?)<\/h2>/g)) assert.ok(m[1].length < 40, f);
