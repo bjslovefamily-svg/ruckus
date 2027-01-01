@@ -40,6 +40,10 @@ test('serves every file the page needs, and nothing else', async () => {
   }
   for (const f of ['/server.js', '/package.json', '/..%2fserver.js', '/pages/privacy.html']) assert.equal((await fetch(free + f)).status, 404, f);
 });
+test('the install link opens the install box, and every app icon exists', async () => {
+  const r = await fetch(free + '/install', { redirect: 'manual' }); assert.equal(r.status, 302); assert.equal(r.headers.get('location'), '/?install');
+  const m = await (await fetch(free + '/manifest.json')).json(); for (const i of m.icons) { const b = Buffer.from(await (await fetch(free + '/' + i.src)).arrayBuffer()); assert.equal(`${b.readUInt32BE(16)}x${b.readUInt32BE(20)}`, i.sizes, i.src); }
+});
 test('fills in the site address, owner and contact safely', async () => {
   const h = await (await fetch(paid + '/')).text(); assert.ok(h.includes('content="https://ruckus.example/share.png"')); assert.ok(!h.includes('__SITE__'));
   const p = await (await fetch(paid + '/privacy')).text(); assert.ok(p.includes('A &lt;b&gt;')); assert.ok(p.includes('hi@example.com'));

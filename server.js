@@ -65,6 +65,7 @@ const server = http.createServer(async (req, res) => {
       if (req.headers['if-none-match'] === f.tag) { res.writeHead(304, h); return res.end(); }
       res.writeHead(200, { ...h, 'content-length': f.body.length }); return res.end(req.method === 'HEAD' ? undefined : f.body);
     }
+    if (p === '/install') { res.writeHead(302, { location: '/?install', 'cache-control': 'no-cache' }); return res.end(); }
     if (p === '/api/ping') return json(res, 200, { ruckus: 1, pay: PAY, test: PAY && /^.k_test_/.test(KEY), ad: AD, prices: Object.fromEntries(Object.entries(PLANS).map(([k, v]) => [k, money(v.cents)])) });
     if (p === '/api/room' && req.method === 'POST') {
       if (flood(req, 'room', 10) || rooms.size > 5000) return json(res, 429, {});
