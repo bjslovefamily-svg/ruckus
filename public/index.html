@@ -457,7 +457,7 @@ const duel=(p,w,bc)=>new Promise(ok=>{let pic=[];const got=[],t0=Date.now(),L=70
 const CATS=['Bluff','Quick','Funny','Get to know','Brain','Arcade'],byId=Object.fromEntries(G.map(g=>[g.id,g]));
 let filter='All',cur=null,opts={},client=null;
 /* games that need the pass. Everything not listed here is free */
-const PAID=['moonfall','spot','whoami','backwards','know','kick','paint','kart'];for(const g of G)g.free=!PAID.includes(g.id);
+const PAID=['moonfall','spot','whoami','backwards','know','kick','paint','kart','heat','agent','court','pitch','dice','emoji','clash','trail'];for(const g of G)g.free=!PAID.includes(g.id);
 const PLANS=[{id:'day',n:'Party pass',d:'Every game for 24 hours',c:99,ms:864e5},{id:'year',n:'One year',d:'Every game for a year. It never renews by itself',c:199,ms:31536e6},{id:'life',n:'Forever',d:'Pay once and that is it',c:299,best:1}];
 const open=()=>!!(store.pass?.token&&(!store.pass.exp||store.pass.exp>Date.now())),price=c=>'NZ$'+(c/100).toFixed(2),pic=(id,lazy)=>`<img src="art/${id}.webp" alt="" width="200" height="240" decoding="async"${lazy?' loading="lazy"':''}>`;
 const screen=n=>{for(const s of['home','setup','room','shop','join','playing'])$(s).hidden=s!=n;if(n!='playing'){S.run++;S.stop?.();S.live=false;S.onAns=S.onStream=null;clearInterval(tick);joyOff?.()}scrollTo(0,0)};
