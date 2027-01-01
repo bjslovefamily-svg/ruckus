@@ -11,6 +11,8 @@ const PLANS = {
 };
 const money = c => new Intl.NumberFormat('en', { style: 'currency', currency: CUR }).format(c / 100);
 const PAY = !!(KEY && SITE);
+// The sponsor banner on the home page. It needs a title and an https link, or it is not shown.
+const AD = E.AD_TITLE && /^https:\/\/[^\s]+$/.test((E.AD_LINK || '').trim()) ? { title: E.AD_TITLE.trim().slice(0, 60), text: (E.AD_TEXT || '').trim().slice(0, 120), link: E.AD_LINK.trim() } : null;
 const rooms = new Map();
 const TYPES = { html: 'text/html; charset=utf-8', js: 'text/javascript', json: 'application/manifest+json', svg: 'image/svg+xml', png: 'image/png', woff2: 'font/woff2', txt: 'text/plain; charset=utf-8' };
 const esc = t => String(t).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`).replace(/&#38;/g, '&amp;').replace(/&#60;/g, '&lt;').replace(/&#62;/g, '&gt;');
@@ -62,7 +64,7 @@ const server = http.createServer(async (req, res) => {
       if (req.headers['if-none-match'] === f.tag) { res.writeHead(304, h); return res.end(); }
       res.writeHead(200, { ...h, 'content-length': f.body.length }); return res.end(req.method === 'HEAD' ? undefined : f.body);
     }
-    if (p === '/api/ping') return json(res, 200, { ruckus: 1, pay: PAY, test: PAY && /^.k_test_/.test(KEY), prices: Object.fromEntries(Object.entries(PLANS).map(([k, v]) => [k, money(v.cents)])) });
+    if (p === '/api/ping') return json(res, 200, { ruckus: 1, pay: PAY, test: PAY && /^.k_test_/.test(KEY), ad: AD, prices: Object.fromEntries(Object.entries(PLANS).map(([k, v]) => [k, money(v.cents)])) });
     if (p === '/api/room' && req.method === 'POST') {
       if (flood(req, 'room', 10) || rooms.size > 5000) return json(res, 429, {});
       let code; do code = letters(4); while (rooms.has(code));
@@ -125,6 +127,7 @@ const server = http.createServer(async (req, res) => {
 });
 server.listen(PORT, () => {
   console.log(`Ruckus is on http://localhost:${server.address().port}  payments ${PAY ? 'on' : 'off (set STRIPE_SECRET_KEY and PUBLIC_URL)'}`);
+  if ((E.AD_TITLE || E.AD_LINK) && !AD) console.warn('The banner is off. It needs AD_TITLE, and AD_LINK starting with https://');
   if (E.OWNER_CODE && !OWN) console.warn('OWNER_CODE is ignored because it is shorter than 6 characters.');
   if (PAY && !(E.OWNER_NAME && E.CONTACT_EMAIL)) console.warn('Set OWNER_NAME and CONTACT_EMAIL before you charge real people. The terms, privacy and refund pages need them.');
 });

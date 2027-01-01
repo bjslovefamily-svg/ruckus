@@ -109,6 +109,12 @@ test('a six digit owner code works, and guessing gets blocked for that visitor o
   for (let i = 0; i < 10; i++) assert.equal(await go('10000' + i, bad), 400);
   assert.equal(await go('987654', bad), 429); assert.equal(await go('987654', me), 200);
 });
+test('a sponsor banner comes from settings, and unsafe links are dropped', async () => {
+  const ad = async env => (await (await fetch(await run(env) + '/api/ping')).json()).ad;
+  assert.deepEqual(await ad({ AD_TITLE: 'Tony <Pizza>', AD_TEXT: 'Two for one', AD_LINK: 'https://pizza.example/a' }), { title: 'Tony <Pizza>', text: 'Two for one', link: 'https://pizza.example/a' });
+  for (const env of [{}, { AD_TITLE: 'x' }, { AD_TITLE: 'x', AD_LINK: 'javascript:alert(1)' }, { AD_LINK: 'https://pizza.example' }]) assert.equal(await ad(env), null);
+  assert.equal((await ad({ AD_TITLE: 'x'.repeat(500), AD_LINK: 'https://a.example' })).title.length, 60);
+});
 test('odd codes never reach Stripe', async () => {
   const n = searches.length; for (const code of ["BCDF' OR status:'x", '', null, { a: 1 }, 'AAAA-AAAA-AAAA', 'B'.repeat(500)]) assert.equal((await post(paid + '/api/restore', { code }, from())).status, 400);
   assert.equal(searches.length, n);
