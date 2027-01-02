@@ -40,7 +40,7 @@ after(() => { kids.forEach(k => { k.removeAllListeners('exit'); k.kill(); }); fa
 let ip = 0; const from = () => ({ 'cf-connecting-ip': '10.0.0.' + ++ip });
 
 test('serves every file the page needs, and nothing else', async () => {
-  for (const [f, t] of [['/', 'text/html'], ['/sw.js', 'text/javascript'], ['/manifest.json', 'application/manifest+json'], ['/qrcode.min.js', 'text/javascript'], ['/figtree.woff2', 'font/woff2'], ['/icon-192.png', 'image/png'], ['/icon-512.png', 'image/png'], ['/icon-maskable.png', 'image/png'], ['/apple-touch-icon.png', 'image/png'], ['/share.png', 'image/png'], ['/privacy', 'text/html'], ['/terms', 'text/html'], ['/refunds', 'text/html']]) {
+  for (const [f, t] of [['/', 'text/html'], ['/sw.js', 'text/javascript'], ['/manifest.json', 'application/manifest+json'], ['/qrcode.min.js', 'text/javascript'], ['/figtree.woff2', 'font/woff2'], ['/icon-192.png', 'image/png'], ['/icon-512.png', 'image/png'], ['/icon-maskable.png', 'image/png'], ['/apple-touch-icon.png', 'image/png'], ['/share.png', 'image/png'], ['/privacy', 'text/html'], ['/terms', 'text/html'], ['/refunds', 'text/html'], ['/advertise', 'text/html']]) {
     const r = await fetch(free + f); assert.equal(r.status, 200, f); assert.ok(r.headers.get('content-type').startsWith(t), f); assert.ok((await r.arrayBuffer()).byteLength > 100, f);
   }
   for (const f of ['/server.js', '/package.json', '/..%2fserver.js', '/pages/privacy.html']) assert.equal((await fetch(free + f)).status, 404, f);

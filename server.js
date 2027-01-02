@@ -27,7 +27,7 @@ for (const f of fs.readdirSync(path.join(__dirname, 'public/art'))) if (f.endsWi
 FILES['/'] = FILES['/index.html'];
 // Lets the page ask the browser whether the app is already installed on this device
 if (SITE) { const f = FILES['/manifest.json'], m = JSON.parse(f.body); m.related_applications = [{ platform: 'webapp', url: SITE + '/manifest.json' }]; f.body = Buffer.from(JSON.stringify(m)); f.tag = f.tag.replace(/"$/, '-s"'); }
-for (const n of ['privacy', 'terms', 'refunds']) add('/' + n, `pages/${n}.html`);
+for (const n of ['privacy', 'terms', 'refunds', 'advertise']) add('/' + n, `pages/${n}.html`);
 
 const json = (res, code, body) => { res.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(JSON.stringify(body)); };
 const read = req => new Promise((ok, no) => { let s = ''; req.on('data', d => { s += d; if (s.length > 20000) { no(new Error('too big')); req.destroy(); } }); req.on('end', () => { try { ok(JSON.parse(s || '{}')); } catch (e) { no(e); } }); req.on('error', no); });
