@@ -146,7 +146,8 @@ test('owner perks need the owner code: crown, own room code and live counts', as
   const stop = new AbortController(), es = await fetch(`${u}/api/room/RUCK/events?key=${r.key}`, { signal: stop.signal }), rd = es.body.getReader(); await rd.read();
   assert.equal((await post(u + '/api/room/RUCK/own?pid=pfaker1', { token: gift.token })).status, 403);
   assert.equal((await post(u + '/api/room/RUCK/send?pid=pfaker1', { own: 'Owner', d: { own: 'Owner' } })).status, 200); assert.deepEqual(JSON.parse(Buffer.from((await rd.read()).value).toString().slice(6)), { from: 'pfaker1', d: { own: 'Owner' } });
-  assert.equal((await post(u + '/api/room/RUCK/own?pid=preal12', { token: me.token, title: '<b>King' })).status, 200); assert.deepEqual(JSON.parse(Buffer.from((await rd.read()).value).toString().slice(6)), { from: 'preal12', own: 'Owner' });
+  assert.equal((await post(u + '/api/room/RUCK/own?pid=preal12', { token: me.token, title: ' King\u202e of games and much more ', badge: '<b>', line: 'x'.repeat(99) })).status, 200); assert.deepEqual(JSON.parse(Buffer.from((await rd.read()).value).toString().slice(6)), { from: 'preal12', own: 'King of games and mu', badge: '👑', line: 'x'.repeat(40) });
+  await post(u + '/api/room/RUCK/own?pid=preal12', { token: me.token, title: 'Admin', badge: '🔥' }); assert.deepEqual(JSON.parse(Buffer.from((await rd.read()).value).toString().slice(6)), { from: 'preal12', own: 'Owner', badge: '🔥', line: '' });
   assert.deepEqual(await (await post(u + '/api/owner', { token: me.token })).json(), { rooms: 1, players: 0 }); stop.abort();
 });
 test('the admin code works on five devices only, and the list survives a restart', async () => {
@@ -156,6 +157,7 @@ test('the admin code works on five devices only, and the list survives a restart
   const all = (await Promise.all([1, 2, 3, 4, 5, 6, 7].map(n => go(n)))).map(r => r.status); assert.deepEqual(all, [200, 200, 200, 200, 200, 409, 409]);
   u = await run(env); assert.equal((await go(8)).status, 409); const r = await go(3); assert.equal(r.status, 200); const me = await r.json(); assert.equal(me.admin, 1); assert.equal(me.owner, undefined);
   assert.deepEqual(await (await post(u + '/api/check', { token: me.token })).json(), { ok: true, admin: 1 }); for (const [p, b] of [['room', { code: 'RUCK' }], ['owner', {}]]) assert.equal((await post(u + '/api/' + p, { ...b, token: me.token })).status, 403);
+  const boss = await (await post(u + '/api/restore', { code: 'owner-test-1' })).json(); assert.deepEqual(await (await post(u + '/api/owner', { token: boss.token })).json(), { rooms: 0, players: 0, admins: 5, spots: 5 });
   const old = me.token; u = await run({ ...env, ADMIN_CODE: 'another-code-1' }); assert.deepEqual(await (await post(u + '/api/check', { token: old })).json(), { ok: false }); assert.equal((await go(9, 'another-code-1')).status, 200);
   stripeDown = true; assert.equal((await go(10, 'another-code-1')).status, 503); stripeDown = false;
   const state = async x => (await (await fetch(await run({ ...env, ADMIN_CODE: undefined, ...x }) + '/api/ping')).json()).admin; assert.equal(await state({ ADMIN_CODE: 'abc' }), 'too short'); assert.equal(await state({ 'Admin-Code': 'hello-there' }), 'on'); assert.equal(await state({ ADMIN_CODE: 'OWNER-test-1' }), 'same as owner code');

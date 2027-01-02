@@ -77,15 +77,15 @@ const ADMIN_SPOTS = 5, adminRaw = plain(E[Object.keys(E).find(k => k.replace(/[^
 const admMark = ADM && crypto.createHmac('sha256', SECRET).update('admin:' + ADM).digest('base64url');
 const isAdmin = t => { const o = admMark && open(t); return !!(o && o.adm && same(o.adm, admMark)); };
 let line = Promise.resolve();
+const adminList = 'ruckus_admin_' + crypto.createHmac('sha256', SECRET).update('list:' + ADM).digest('hex').slice(0, 16);
+const adminTaken = async () => { const list = await stripe('GET', 'products/' + adminList).catch(e => { if (e.status === 404) return null; throw e; }); return list && Object.entries(list.metadata || {}).filter(([k]) => k.startsWith('spot')).map(([, x]) => x); };
 const claimSpot = dev => line = line.catch(() => {}).then(async () => {
-  const id = 'ruckus_admin_' + crypto.createHmac('sha256', SECRET).update('list:' + ADM).digest('hex').slice(0, 16), me = crypto.createHash('sha256').update('ruckus' + dev).digest('hex').slice(0, 24);
-  const list = await stripe('GET', 'products/' + id).catch(e => { if (e.status === 404) return null; throw e; });
-  const taken = Object.entries(list && list.metadata || {}).filter(([k]) => k.startsWith('spot')).map(([, x]) => x);
+  const id = adminList, me = crypto.createHash('sha256').update('ruckus' + dev).digest('hex').slice(0, 24), list = await adminTaken(), taken = list || [];
   if (taken.includes(me)) return true; if (taken.length >= ADMIN_SPOTS) return false;
   const spot = { ['metadata[spot' + (taken.length + 1) + ']']: me };
   await stripe('POST', list ? 'products/' + id : 'products', list ? spot : { id, name: 'Ruckus admin code spots (do not delete)', active: 'false', ...spot }); return true;
 });
-const TITLES = ['Owner', 'The Boss', 'Game Master', 'Party Captain', 'Ruckus Legend'];
+const BADGES = ['👑', '🔥', '💎', '🦄', '🐐', '🚀'], short = (t, n) => typeof t === 'string' ? t.replace(/[\u0000-\u001f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g, '').trim().slice(0, n) : '';
 
 const events = (req, res) => { res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive', 'x-accel-buffering': 'no' }); res.write(':\n\n'); const t = setInterval(() => res.write(':\n\n'), 20000); req.on('close', () => clearInterval(t)); };
 const push = (res, o) => { if (res && !res.writableEnded && res.writableLength < 500000) res.write('data: ' + JSON.stringify(o) + '\n\n'); };
@@ -122,7 +122,8 @@ const server = http.createServer(async (req, res) => {
       if (m[2] === '/own' && req.method === 'POST' && !isHost) {
         if (flood(req, 'own', 60)) return json(res, 429, {});
         const b = await read(req), boss = isOwner(b.token); if (!boss && !isAdmin(b.token)) return json(res, 403, {});
-        push(r.host, { from: pid, own: !boss ? 'Admin' : TITLES.includes(b.title) ? b.title : TITLES[0] }); return json(res, 200, {});
+        const title = short(b.title, 20);
+        push(r.host, boss ? { from: pid, own: !title || /^admin$/i.test(title) ? 'Owner' : title, badge: BADGES.includes(b.badge) ? b.badge : BADGES[0], line: short(b.line, 40) } : { from: pid, own: 'Admin' }); return json(res, 200, {});
       }
       if (m[2] === '/send' && req.method === 'POST') {
         if (flood(req, 'send', 6000)) return json(res, 429, {});
@@ -134,7 +135,8 @@ const server = http.createServer(async (req, res) => {
     if (p === '/api/owner' && req.method === 'POST') {
       if (flood(req, 'own', 60)) return json(res, 429, {});
       const b = await read(req); if (!isOwner(b.token)) return json(res, 403, {});
-      const on = [...rooms.values()].filter(r => r.host); return json(res, 200, { rooms: on.length, players: on.reduce((n, r) => n + r.pl.size, 0) });
+      const on = [...rooms.values()].filter(r => r.host); const used = ADM && PAY ? await adminTaken().then(x => x ? x.length : 0, () => null) : null;
+      return json(res, 200, { rooms: on.length, players: on.reduce((n, r) => n + r.pl.size, 0), ...(used === null ? {} : { admins: used, spots: ADMIN_SPOTS }) });
     }
     if (PAY && req.method === 'POST' && p.startsWith('/api/')) {
       if (flood(req, 'pay', 30)) return json(res, 429, {});
