@@ -87,6 +87,16 @@ const claimSpot = dev => line = line.catch(() => {}).then(async () => {
 });
 const BADGES = ['👑', '🔥', '💎', '🦄', '🐐', '🚀'], short = (t, n) => typeof t === 'string' ? t.replace(/[\u0000-\u001f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g, '').trim().slice(0, n) : '';
 
+// Messages from businesses that want an ad. Kept on an archived Stripe product until the owner deletes them, 30 at most
+const INBOX = 'ruckus_inbox', asked = new Map(); setInterval(() => asked.clear(), 3600000).unref();
+const inbox = async () => { const x = await stripe('GET', 'products/' + INBOX).catch(e => { if (e.status === 404) return null; throw e; }); return x && Object.entries(x.metadata || {}).filter(([k]) => /^m\d+$/.test(k)); };
+const queue = f => line = line.catch(() => {}).then(f);
+const keepMessage = m => queue(async () => {
+  const all = await inbox(); if (all && all.length >= 30) return false;
+  let t = JSON.stringify(m); while (t.length > 490) { m.msg = m.msg.slice(0, -10); t = JSON.stringify(m); }
+  const f = { ['metadata[m' + Date.now() + ']']: t }; await stripe('POST', all ? 'products/' + INBOX : 'products', all ? f : { id: INBOX, name: 'Ruckus messages (do not delete)', active: 'false', ...f }); return true;
+});
+
 const events = (req, res) => { res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive', 'x-accel-buffering': 'no' }); res.write(':\n\n'); const t = setInterval(() => res.write(':\n\n'), 20000); req.on('close', () => clearInterval(t)); };
 const push = (res, o) => { if (res && !res.writableEnded && res.writableLength < 500000) res.write('data: ' + JSON.stringify(o) + '\n\n'); };
 const same = (a, b) => { a = Buffer.from(String(a || '')); b = Buffer.from(String(b)); return a.length === b.length && crypto.timingSafeEqual(a, b); };
@@ -137,6 +147,19 @@ const server = http.createServer(async (req, res) => {
       const b = await read(req); if (!isOwner(b.token)) return json(res, 403, {});
       const on = [...rooms.values()].filter(r => r.host); const used = ADM && PAY ? await adminTaken().then(x => x ? x.length : 0, () => null) : null;
       return json(res, 200, { rooms: on.length, players: on.reduce((n, r) => n + r.pl.size, 0), ...(used === null ? {} : { admins: used, spots: ADMIN_SPOTS }) });
+    }
+    if (PAY && p === '/api/hello' && req.method === 'POST') {
+      if (flood(req, 'hello', 10)) return json(res, 429, {});
+      const b = await read(req), m = { name: short(b.name, 40), site: short(b.site, 80), email: short(b.email, 80), msg: short(b.msg, 250) };
+      if (b.adult !== true || !m.name || !m.msg || !/^[^\s@<>"']+@[^\s@<>"']+\.[^\s@<>"']+$/.test(m.email)) return json(res, 400, {});
+      const who = visitor(req), n = (asked.get(who) || 0) + 1; if (n > 3) return json(res, 429, {}); asked.set(who, n);
+      return json(res, await keepMessage(m) ? 200 : 409, {});
+    }
+    if (PAY && p === '/api/inbox' && req.method === 'POST') {
+      if (flood(req, 'own', 60)) return json(res, 429, {});
+      const b = await read(req); if (!isOwner(b.token)) return json(res, 403, {});
+      if (/^m\d{1,20}$/.test(b.del)) await queue(() => stripe('POST', 'products/' + INBOX, { ['metadata[' + b.del + ']']: '' }));
+      return json(res, 200, { mail: (await inbox() || []).map(([id, t]) => { try { return { id, ...JSON.parse(t) }; } catch (e) { return null; } }).filter(Boolean).sort((a, c) => c.id.slice(1) - a.id.slice(1)) });
     }
     if (PAY && req.method === 'POST' && p.startsWith('/api/')) {
       if (flood(req, 'pay', 30)) return json(res, 429, {});

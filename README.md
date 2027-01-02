@@ -58,3 +58,7 @@ The pictures in `public/art` are drawn by `tools/art/build.js` from the scenes i
 ## Android app file
 
 `public/ruckus.apk` is a small app that shows the website full screen, for phones whose browser cannot install websites (Android Go). The website inside it updates by itself. To change the app, edit `android/`, raise `versionCode` in `android/AndroidManifest.xml` and run `android/build.sh`. Updates must be signed with the same private key, which is never stored in this repository.
+
+## Messages from businesses
+
+The banner has a chat with ready-made replies. It passes on a name, website, email and message, which the owner reads and deletes in the owner panel. Up to 30 are kept on an archived Stripe product called `ruckus_inbox`.
