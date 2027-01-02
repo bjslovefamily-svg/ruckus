@@ -2,7 +2,7 @@
 const { test, before, after } = require('node:test'), assert = require('node:assert'), http = require('http'), path = require('path');
 const { spawn } = require('child_process');
 const now = () => Math.floor(Date.now() / 1000);
-const kids = [], searches = []; let fake, fakeUrl, paid, free, bought;
+const kids = [], searches = [], products = {}; let stripeDown = false; let fake, fakeUrl, paid, free, bought;
 const PAYMENTS = {
   'BCDF-GHJK-LMNP': { plan: 'life' }, 'BBBB-BBBB-BBBB': { plan: 'life', refunded: true },
   'CCCC-CCCC-CCCC': { plan: 'day', created: now() - 2 * 86400 }, 'DDDD-DDDD-DDDD': { plan: 'life', status: 'requires_payment_method' },
@@ -23,6 +23,11 @@ before(async () => {
       if (u.pathname === '/v1/payment_intents/search') {
         const qy = u.searchParams.get('query'); searches.push(qy); const code = /:'([^']+)'/.exec(qy)[1], p = PAYMENTS[code];
         return out({ data: p ? [{ id: 'pi_' + code, status: p.status || 'succeeded', created: p.created || now(), metadata: { plan: p.plan, restore: code }, latest_charge: { refunded: !!p.refunded } }] : [] });
+      }
+      if (u.pathname.startsWith('/v1/products')) {
+        if (stripeDown) { s.statusCode = 403; return out({ error: { message: 'not allowed' } }); }
+        const f = new URLSearchParams(b), id = u.pathname.split('/')[3] || f.get('id'); if (q.method === 'GET' ? !products[id] : u.pathname.split('/')[3] && !products[id]) { s.statusCode = 404; return out({ error: { message: 'no' } }); }
+        if (q.method === 'POST') { products[id] = products[id] || { id, metadata: {} }; for (const [k, x] of f) { const m = /^metadata\[(.+)\]$/.exec(k); if (m) products[id].metadata[m[1]] = x; } } return setTimeout(() => out(products[id]), 15);
       }
       const one = /^\/v1\/payment_intents\/pi_(.+)$/.exec(u.pathname); if (one && PAYMENTS[one[1]].gone) { s.statusCode = PAYMENTS[one[1]].gone; return out({ error: { message: 'no' } }); } if (one) return out({ latest_charge: { refunded: !!PAYMENTS[one[1]].refunded } });
       s.statusCode = 404; out({ error: { message: 'no' } });
@@ -143,6 +148,17 @@ test('owner perks need the owner code: crown, own room code and live counts', as
   assert.equal((await post(u + '/api/room/RUCK/send?pid=pfaker1', { own: 'Owner', d: { own: 'Owner' } })).status, 200); assert.deepEqual(JSON.parse(Buffer.from((await rd.read()).value).toString().slice(6)), { from: 'pfaker1', d: { own: 'Owner' } });
   assert.equal((await post(u + '/api/room/RUCK/own?pid=preal12', { token: me.token, title: '<b>King' })).status, 200); assert.deepEqual(JSON.parse(Buffer.from((await rd.read()).value).toString().slice(6)), { from: 'preal12', own: 'Owner' });
   assert.deepEqual(await (await post(u + '/api/owner', { token: me.token })).json(), { rooms: 1, players: 0 }); stop.abort();
+});
+test('the admin code works on five devices only, and the list survives a restart', async () => {
+  const env = { STRIPE_SECRET_KEY: 'sk_test_x', STRIPE_API: fakeUrl, PUBLIC_URL: 'https://ruckus.example', APP_SECRET: 's', OWNER_CODE: 'owner-test-1', ADMIN_CODE: 'Admin-Test-7' }, dev = n => String(n).padStart(32, '0');
+  let u = await run(env); const go = (n, code = ' admin-test-7') => post(u + '/api/restore', { code, dev: dev(n) });
+  assert.equal((await post(u + '/api/restore', { code: 'admin-test-7' })).status, 400); assert.equal((await go(1, 'admin-test-8')).status, 400);
+  const all = (await Promise.all([1, 2, 3, 4, 5, 6, 7].map(n => go(n)))).map(r => r.status); assert.deepEqual(all, [200, 200, 200, 200, 200, 409, 409]);
+  u = await run(env); assert.equal((await go(8)).status, 409); const r = await go(3); assert.equal(r.status, 200); const me = await r.json(); assert.equal(me.admin, 1); assert.equal(me.owner, undefined);
+  assert.deepEqual(await (await post(u + '/api/check', { token: me.token })).json(), { ok: true, admin: 1 }); for (const [p, b] of [['room', { code: 'RUCK' }], ['owner', {}]]) assert.equal((await post(u + '/api/' + p, { ...b, token: me.token })).status, 403);
+  const old = me.token; u = await run({ ...env, ADMIN_CODE: 'another-code-1' }); assert.deepEqual(await (await post(u + '/api/check', { token: old })).json(), { ok: false }); assert.equal((await go(9, 'another-code-1')).status, 200);
+  stripeDown = true; assert.equal((await go(10, 'another-code-1')).status, 503); stripeDown = false;
+  const state = async x => (await (await fetch(await run({ ...env, ADMIN_CODE: undefined, ...x }) + '/api/ping')).json()).admin; assert.equal(await state({ ADMIN_CODE: 'abc' }), 'too short'); assert.equal(await state({ 'Admin-Code': 'hello-there' }), 'on'); assert.equal(await state({ ADMIN_CODE: 'OWNER-test-1' }), 'same as owner code');
 });
 test('gift codes give their own plan free, and removing one ends its passes', async () => {
   const mix = c => require('crypto').scryptSync(c, 'ruckus-gift', 32).toString('base64url'), B = 'BCDFGHJKLMNP', base = { STRIPE_SECRET_KEY: 'sk_test_x', STRIPE_API: fakeUrl, PUBLIC_URL: 'https://ruckus.example', APP_SECRET: 's' };

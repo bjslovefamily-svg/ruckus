@@ -26,6 +26,7 @@ Until this is done, the shop says passes are coming soon. Add these in your host
 | `PUBLIC_URL` | Your own address, such as `https://yourgame.com`. Not needed on a Render address |
 | `APP_SECRET` | Long random text that signs passes. Render makes one for you |
 | `OWNER_CODE` | Optional. Your own secret code, 6 characters or more, longer is safer. Typed into the Secret code box, it opens every game free. Change it to cut off anyone who found it |
+| `ADMIN_CODE` | Optional. A code for people you trust, 6 characters or more. The first 5 devices to enter it get every game and some perks. The claimed spots are kept on an archived Stripe product. Change the code to remove every admin and start again with 5 spots |
 | `AD_TITLE` | Optional. Sponsor banner heading, up to 60 characters. Without a sponsor, the banner promotes the pass |
 | `AD_TEXT` | Optional. One more line for the banner, up to 120 characters |
 | `AD_LINK` | Where the banner goes. Must start with `https://` |

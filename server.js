@@ -71,6 +71,20 @@ const GIFT = /^(BEST|YEAR|DAY)[BCDFGHJKLMNPRSTVWXZ]{12}$/, giftFor = async c => 
 
 // Owner perks. Only a pass made with the owner's code counts, so other players cannot fake the crown.
 const isOwner = t => { const o = ownMark && open(t); return !!(o && o.own && same(o.own, ownMark)); };
+// The admin code, set as ADMIN_CODE on the host, for people the owner trusts. Only the first five devices can claim it.
+// The list of claimed spots is kept on an archived product in Stripe, so restarts do not lose it. A new code starts a new list.
+const ADMIN_SPOTS = 5, adminRaw = plain(E[Object.keys(E).find(k => k.replace(/[^a-z]/gi, '').toLowerCase() === 'admincode')]), ADM = adminRaw.length >= 6 && adminRaw !== OWN ? adminRaw : '';
+const admMark = ADM && crypto.createHmac('sha256', SECRET).update('admin:' + ADM).digest('base64url');
+const isAdmin = t => { const o = admMark && open(t); return !!(o && o.adm && same(o.adm, admMark)); };
+let line = Promise.resolve();
+const claimSpot = dev => line = line.catch(() => {}).then(async () => {
+  const id = 'ruckus_admin_' + crypto.createHmac('sha256', SECRET).update('list:' + ADM).digest('hex').slice(0, 16), me = crypto.createHash('sha256').update('ruckus' + dev).digest('hex').slice(0, 24);
+  const list = await stripe('GET', 'products/' + id).catch(e => { if (e.status === 404) return null; throw e; });
+  const taken = Object.entries(list && list.metadata || {}).filter(([k]) => k.startsWith('spot')).map(([, x]) => x);
+  if (taken.includes(me)) return true; if (taken.length >= ADMIN_SPOTS) return false;
+  const spot = { ['metadata[spot' + (taken.length + 1) + ']']: me };
+  await stripe('POST', list ? 'products/' + id : 'products', list ? spot : { id, name: 'Ruckus admin code spots (do not delete)', active: 'false', ...spot }); return true;
+});
 const TITLES = ['Owner', 'The Boss', 'Game Master', 'Party Captain', 'Ruckus Legend'];
 
 const events = (req, res) => { res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive', 'x-accel-buffering': 'no' }); res.write(':\n\n'); const t = setInterval(() => res.write(':\n\n'), 20000); req.on('close', () => clearInterval(t)); };
@@ -87,7 +101,7 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200, { ...h, 'content-length': f.body.length }); return res.end(req.method === 'HEAD' ? undefined : f.body);
     }
     if (p === '/install') { res.writeHead(302, { location: '/?install', 'cache-control': 'no-cache' }); return res.end(); }
-    if (p === '/api/ping') return json(res, 200, { ruckus: 1, v: VER, pay: PAY, test: PAY && /^.k_test_/.test(KEY), ad: AD, prices: Object.fromEntries(Object.entries(PLANS).map(([k, v]) => [k, money(v.cents)])) });
+    if (p === '/api/ping') return json(res, 200, { ruckus: 1, v: VER, pay: PAY, test: PAY && /^.k_test_/.test(KEY), admin: adminRaw ? (ADM ? 'on' : adminRaw === OWN ? 'same as owner code' : 'too short') : 'not set', ad: AD, prices: Object.fromEntries(Object.entries(PLANS).map(([k, v]) => [k, money(v.cents)])) });
     if (p === '/api/room' && req.method === 'POST') {
       if (flood(req, 'room', 10) || rooms.size > 5000) return json(res, 429, {});
       const b = await read(req).catch(() => ({})); let code;
@@ -107,8 +121,8 @@ const server = http.createServer(async (req, res) => {
       }
       if (m[2] === '/own' && req.method === 'POST' && !isHost) {
         if (flood(req, 'own', 60)) return json(res, 429, {});
-        const b = await read(req); if (!isOwner(b.token)) return json(res, 403, {});
-        push(r.host, { from: pid, own: TITLES.includes(b.title) ? b.title : TITLES[0] }); return json(res, 200, {});
+        const b = await read(req), boss = isOwner(b.token); if (!boss && !isAdmin(b.token)) return json(res, 403, {});
+        push(r.host, { from: pid, own: !boss ? 'Admin' : TITLES.includes(b.title) ? b.title : TITLES[0] }); return json(res, 200, {});
       }
       if (m[2] === '/send' && req.method === 'POST') {
         if (flood(req, 'send', 6000)) return json(res, 429, {});
@@ -142,6 +156,11 @@ const server = http.createServer(async (req, res) => {
       if (p === '/api/restore') {
         if (wrong.get(visitor(req)) >= 10) return json(res, 429, {});
         if (OWN && same(plain(b.code), OWN)) return json(res, 200, { plan: 'life', exp: 0, owner: 1, token: sign({ plan: 'life', exp: 0, own: ownMark }) });
+        if (ADM && same(plain(b.code), ADM)) {
+          if (!/^[a-f0-9]{32}$/.test(b.dev)) return json(res, 400, {});
+          const got = await claimSpot(b.dev).catch(e => { console.error('Admin code:', e.message); return null; }); if (!got) return json(res, got === null ? 503 : 409, {});
+          return json(res, 200, { plan: 'life', exp: 0, admin: 1, token: sign({ plan: 'life', exp: 0, adm: admMark }) });
+        }
         const gift = await giftFor(b.code); if (gift) { const exp = PLANS[gift].days ? Date.now() + PLANS[gift].days * 864e5 : 0; return json(res, 200, { plan: gift, exp, token: sign({ plan: gift, exp, gift: GIFTS[gift].slice(0, 12) }) }); }
         const code = tidy(b.code); if (!code) { miss(req); return json(res, 400, {}); }
         const q = new URLSearchParams({ query: `metadata['restore']:'${code}'`, 'expand[]': 'data.latest_charge' });
@@ -152,6 +171,7 @@ const server = http.createServer(async (req, res) => {
       if (p === '/api/check') {
         const t = open(b.token); if (!t || (t.exp && t.exp < Date.now())) return json(res, 200, { ok: false });
         if (t.own) return json(res, 200, isOwner(b.token) ? { ok: true, owner: 1 } : { ok: false });
+        if (t.adm) return json(res, 200, isAdmin(b.token) ? { ok: true, admin: 1 } : { ok: false });
         if (t.gift) return json(res, 200, { ok: !!GIFTS[t.plan] && GIFTS[t.plan].slice(0, 12) === t.gift });
         if (t.pi) { const s = await stripe('GET', 'payment_intents/' + encodeURIComponent(t.pi) + '?expand[]=latest_charge').catch(e => { if (e.status === 404) return null; throw e; }); if (!s) return json(res, 200, { ok: false }); if (s.latest_charge && s.latest_charge.refunded) return json(res, 200, { ok: false }); }
         if (t.sub) { const s = await stripe('GET', 'subscriptions/' + encodeURIComponent(t.sub)); if (!['active', 'trialing', 'past_due'].includes(s.status)) return json(res, 200, { ok: false }); }
@@ -164,6 +184,7 @@ const server = http.createServer(async (req, res) => {
 server.listen(PORT, () => {
   console.log(`Ruckus is on http://localhost:${server.address().port}  payments ${PAY ? 'on' : 'off (set STRIPE_SECRET_KEY and PUBLIC_URL)'}`);
   if ((E.AD_TITLE || E.AD_LINK) && !AD) console.warn('The banner is off. It needs AD_TITLE, and AD_LINK starting with https://');
+  if (adminRaw && !ADM) console.warn('ADMIN_CODE is ignored. It needs 6 characters or more and must differ from OWNER_CODE.');
   if (E.OWNER_CODE && !OWN) console.warn('OWNER_CODE is ignored because it is shorter than 6 characters.');
   if (PAY && !(E.OWNER_NAME && E.CONTACT_EMAIL)) console.warn('Set OWNER_NAME and CONTACT_EMAIL before you charge real people. The terms, privacy and refund pages need them.');
 });
